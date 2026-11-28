@@ -124,7 +124,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .npad .nmode{grid-column:1;grid-row:1;width:34px;height:34px;align-self:center;justify-self:center;border-radius:50%;color:var(--muted)}
 .npad .nmode svg{width:17px;height:17px}.npad .nmode[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft);border-color:var(--accent)}
 .npad .ninfo{grid-column:3;grid-row:1;align-self:end;justify-self:center;font-family:var(--f-mono);font-size:10px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px 6px;margin-bottom:4px;white-space:nowrap}
-.hint{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:52px;font-size:12px;color:var(--muted);max-width:60%}
+.hint{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:52px;font-size:12px;color:var(--muted);max-width:60%;pointer-events:none}
 .artshadow{filter:drop-shadow(0 2px 10px rgba(20,30,40,.14))}
 
 /* panel */
@@ -564,7 +564,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='42';
+const APP_VERSION='44';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -756,7 +756,7 @@ function gridSVG(){
   return (gs*view.s>=6?`<rect width="${W}" height="${H}" fill="url(#grid)" pointer-events="none"/>`:'')+`<rect width="${W}" height="${H}" fill="url(#gridM)" pointer-events="none"/>`;
 }
 // Guides can be vertical (v), horizontal (h) or angled (a: a line through x,y at ang degrees, measured anticlockwise)
-let gFocus=null,angHit=null,gAngDef=30;
+let gFocus=null,angHit=null,gAngDef=30,gTipShown=false;
 const gDir=g=>{const a=rad(g.ang);return{x:Math.cos(a),y:-Math.sin(a)}};
 function gAnchor(g){if(g.axis==='a')return{x:g.x,y:g.y};const c=visibleCenter();return g.axis==='v'?{x:g.pos,y:c.y}:{x:c.x,y:g.pos}}
 function toAngled(g){if(g.axis==='a')return;const a=gAnchor(g);g.ang=g.axis==='v'?90:0;g.x=a.x;g.y=a.y;g.axis='a';delete g.pos}
@@ -1027,6 +1027,8 @@ cv.addEventListener('pointerdown',e=>{
   const gxEl=e.target.closest('[data-gx]');
   if(gxEl){const g=doc.guides.find(x=>x.id===gxEl.dataset.gx);if(g){pushUndo(prev);doc.guides=doc.guides.filter(x=>x!==g);gFocus=null;refresh();toast('Guide removed')}return}
   const grEl=e.target.closest('[data-grot]');
+  if(gFocus&&!gEl&&!grEl&&!sel.length&&!doc.gopt.lock&&!pen&&!ep&&!sb&&!meas&&!knife&&ptrs.size<=1){const g=doc.guides.find(x=>x.id===gFocus);
+    if(g){const tapEl=e.target.closest('[data-id]');drag={mode:'guide',remote:true,prev,g,P0:P,x0:g.x,y0:g.y,pos0:g.pos,sx:e.clientX,sy:e.clientY,tapId:tapEl?tapEl.dataset.id:null};guideDrag=g;return}}
   if(!grEl&&!gEl)gFocus=null;
   if(grEl){const g=doc.guides.find(x=>x.id===grEl.dataset.grot);if(g){toAngled(g);drag={mode:'grotate',prev,g};guideDrag=g;renderCanvas();return}}
   if(gEl&&!hEl){const g=doc.guides.find(x=>x.id===gEl.dataset.g);if(g){drag={mode:'guide',prev,g,P0:P,x0:g.x,y0:g.y,sx:e.clientX,sy:e.clientY};guideDrag=g;renderCanvas();return}}
@@ -1161,6 +1163,14 @@ cv.addEventListener('pointermove',e=>{
   }
   if(drag.mode==='guide'){
     if(!drag.changed&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<3)return;
+    if(drag.remote){const g=drag.g,mg=28/view.s;
+      if(g.axis==='a'){let nx=drag.x0+P.x-drag.P0.x,ny=drag.y0+P.y-drag.P0.y;
+        const ps=ptSnap({x:nx,y:ny});if(ps){nx=ps.x;ny=ps.y}else if(snapOn){const[ax]=bestSnap([nx],snapTargets('x',[],true)),[ay]=bestSnap([ny],snapTargets('y',[],true));if(ax!=null)nx+=ax;if(ay!=null)ny+=ay}
+        g.x=Math.round(nx*10)/10;g.y=Math.round(ny*10)/10;drag.out=g.x<-mg||g.x>W+mg||g.y<-mg||g.y>H+mg}
+      else{const v=g.axis==='v';let pos=drag.pos0+(v?P.x-drag.P0.x:P.y-drag.P0.y);
+        if(snapOn){const[adj]=bestSnap([pos],snapTargets(v?'x':'y',[],true));if(adj!=null)pos+=adj}
+        g.pos=Math.round(pos*10)/10;drag.out=g.pos<-mg||g.pos>(v?W:H)+mg}
+      drag.changed=true;renderCanvas();return}
     {const r=cv.getBoundingClientRect(),off=e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom,mg=28/view.s,ax=drag.g.axis;
      const ox=P.x<-mg||P.x>W+mg,oy=P.y<-mg||P.y>H+mg;drag.out=off||(ax==='v'?ox:ax==='h'?oy:(ox||oy))}
     if(drag.g.axis==='a'){const g=drag.g;let nx=drag.x0+P.x-drag.P0.x,ny=drag.y0+P.y-drag.P0.y;
@@ -1234,7 +1244,8 @@ function endPtr(e){
   if(drag.mode==='pen'){drag=null;renderAfterSel();return}
   if(drag.mode==='sb'){drag=null;sbApply();renderAfterSel();return}
   if(drag.mode==='guide'||drag.mode==='grotate'){const g=drag.g;guideDrag=null;
-    if(!drag.changed)gFocus=g.id; // a tap shows the turning handle
+    if(!drag.changed&&drag.remote){gFocus=null;if(drag.tapId){const t=byId(drag.tapId);if(t&&!isL(t)){inG=null;sel=expand([t.id])}}}
+    else if(!drag.changed){gFocus=g.id;sel=[];inG=null;if(!gTipShown){gTipShown=true;toast('Guide picked up — drag anywhere to move it, tap empty space to let go')}} // a tap shows the turning handle
     else if(drag.mode==='guide'){const out=drag.out||(g.axis==='a'?(g.x<-W*.03||g.x>W*1.03||g.y<-H*.03||g.y>H*1.03):(g.pos<-(g.axis==='v'?W:H)*.03||g.pos>(g.axis==='v'?W:H)*1.03));
       if(out){doc.guides=doc.guides.filter(x=>x!==g);gFocus=null;toast('Guide removed')}}
     if(drag.mode==='grotate'){normGuide(g);gAngDef=g.axis==='a'?g.ang:gAngDef;gFocus=g.id}}
@@ -1469,15 +1480,19 @@ cv.addEventListener('pointermove',e=>{if(!knife||ptrs.size||drag)return;knife.ho
 function nudgeItems(){
   if(ep&&ep.sel.length){const s=byId(ep.id);if(!s)return null;const ns=epSelNodes();if(!ns.length)return null;
     return{pts:ns.map(({n})=>worldOf(s,n.x,n.y)),move:(dx,dy)=>{ns.forEach(({n})=>{const a=worldOf(s,n.x,n.y),u=unitOf(s,{x:a.x+dx,y:a.y+dy}),du=u.u-n.x,dv=u.v-n.y;for(const k of['x','ix','ox'])n[k]+=du;for(const k of['y','iy','oy'])n[k]+=dv});normalisePts(s,ep.cs)},ex:[]}}
+  if(gFocus&&!sel.length&&!doc.gopt.lock){const g=doc.guides.find(x=>x.id===gFocus);if(g){
+    if(g.axis==='a')return{pts:[{x:g.x,y:g.y}],move:(dx,dy)=>{g.x=Math.round((g.x+dx)*10)/10;g.y=Math.round((g.y+dy)*10)/10},ex:[],guide:g};
+    const v=g.axis==='v';return{pts:[{x:g.pos,y:g.pos}],move:(dx,dy)=>{g.pos=Math.round((g.pos+(v?dx:dy))*10)/10},ex:[],guide:g,only:v?'x':'y'}}}
   if(mSel&&mById(mSel)){const m=mById(mSel);return{pts:[{x:m.x1,y:m.y1},{x:m.x2,y:m.y2}],move:(dx,dy)=>{m.x1+=dx;m.x2+=dx;m.y1+=dy;m.y2+=dy},ex:[]}}
   const ss=selShapes().filter(s=>!isL(s));if(!ss.length||sb||pen)return null;const b=union(ss);
   return{box:b,move:(dx,dy)=>ss.forEach(s=>{s.x+=dx;s.y+=dy}),ex:sel}}
 function nudgeStep(dir,fine){
   const it=nudgeItems();if(!it)return 0;const ax=dir==='l'||dir==='r'?'x':'y',sg=dir==='r'||dir==='d'?1:-1;
+  if(it.only&&it.only!==ax)return 0;
   let d=sg,hit=null;
   if(snapOn&&!fine){
     const E=it.box?(ax==='x'?[it.box.l,(it.box.l+it.box.r)/2,it.box.r]:[it.box.t,(it.box.t+it.box.b)/2,it.box.b]):it.pts.map(p=>p[ax]);
-    const T=snapTargets(ax,it.ex);if(it.pts&&SN.obj){const L=ax==='x'?W:H;T.push(0,L/2,L)}
+    let T=snapTargets(ax,it.ex);if(it.guide&&it.guide.axis!=='a')T=T.filter(t=>Math.abs(t-it.guide.pos)>.05);if(it.pts&&SN.obj){const L=ax==='x'?W:H;T.push(0,L/2,L)}
     let best=null;
     for(const e of E){for(const t of T){const dd=t-e;if(dd*sg>.5&&(best==null||Math.abs(dd)<Math.abs(best.d)))best={d:dd,t}}
       if(SN.grid){const gs=doc.grid.size,t=sg>0?Math.floor(e/gs+1e-6)*gs+gs:Math.ceil(e/gs-1e-6)*gs-gs,dd=t-e;if(Math.abs(dd)>.5&&(best==null||Math.abs(dd)<Math.abs(best.d)))best={d:dd,t,grid:true}}}
@@ -2759,6 +2774,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
