@@ -197,6 +197,9 @@ h3{font-family:var(--f-display);font-weight:500;font-size:12px;letter-spacing:.0
 .palhd .ib{width:30px;height:30px}.palhd .ib svg{width:18px;height:18px}
 .palrm button::after{content:'×';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:18px;font-weight:700;text-shadow:0 0 3px rgba(0,0,0,.7)}
 .sw label input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+/* Chrome on a PC opens its colour picker to the right of the input, so the hidden input sits at the left of the row */
+@media (hover:hover) and (pointer:fine){.sw{position:relative}.sw label{position:static}.sw label input{inset:auto;left:0;top:0;width:32px;height:32px;pointer-events:none}
+.gr{position:relative}.gr .gdot{position:static!important}.gr .gdot input{right:auto!important;bottom:auto!important;left:0!important;top:0!important;width:24px!important;height:24px!important;pointer-events:none}}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .row label{font-size:13px;color:var(--muted);min-width:64px}
 input[type=range]{flex:1;accent-color:var(--accent);min-width:120px}
@@ -555,7 +558,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='38';
+const APP_VERSION='39';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -2657,6 +2660,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
