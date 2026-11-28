@@ -564,7 +564,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='41';
+const APP_VERSION='42';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -944,6 +944,18 @@ function ptSnap(P,skip){if(!snapOn||!SN.obj)return null;
   const list=doc.shapes.filter(s=>!isH(s)&&s.type!=='text'&&!(skip&&skip.includes(s.id)));
   for(const s of list){const b=aabb(s);if(P.x<b.l-rv||P.x>b.r+rv||P.y<b.t-rv||P.y>b.b+rv)continue;
     for(const[x,y]of geoOf(s).verts){const d=Math.hypot(x-P.x,y-P.y);if(d<bd){bd=d;best={x,y,kind:'vert'}}}}
+  // where a guide crosses a shape's outline, and where two guides cross
+  if(SN.guide&&doc.gopt.show&&doc.guides.length){
+    const L=doc.guides.map(g=>g.axis==='v'?{o:[g.pos,0],d:[0,1]}:g.axis==='h'?{o:[0,g.pos],d:[1,0]}:(()=>{const d=gDir(g);return{o:[g.x,g.y],d:[d.x,d.y]}})());
+    const cr=(a,b)=>a[0]*b[1]-a[1]*b[0],near=(x,y)=>{const d=Math.hypot(x-P.x,y-P.y);if(d<bd){bd=d;best={x,y,kind:'cross'}}};
+    // only lines that pass close to the pointer matter
+    const Ln=L.filter(l=>Math.abs(cr([P.x-l.o[0],P.y-l.o[1]],l.d))/Math.hypot(...l.d)<rv);
+    for(let i=0;i<Ln.length;i++)for(let j=i+1;j<Ln.length;j++){const a=Ln[i],b=Ln[j],den=cr(a.d,b.d);if(Math.abs(den)<1e-9)continue;
+      const t=cr([b.o[0]-a.o[0],b.o[1]-a.o[1]],b.d)/den;near(a.o[0]+t*a.d[0],a.o[1]+t*a.d[1])}
+    if(Ln.length)for(const s of list){const b=aabb(s);if(P.x<b.l-rv||P.x>b.r+rv||P.y<b.t-rv||P.y>b.b+rv)continue;
+      for(const r of geoOf(s).rings)for(let i=0;i<r.length-1;i++){const A=r[i],B=r[i+1],e=[B[0]-A[0],B[1]-A[1]];
+        if(Math.min(A[0],B[0])>P.x+rv||Math.max(A[0],B[0])<P.x-rv||Math.min(A[1],B[1])>P.y+rv||Math.max(A[1],B[1])<P.y-rv)continue;
+        for(const l of Ln){const den=cr(e,l.d);if(Math.abs(den)<1e-9)continue;const t=cr([l.o[0]-A[0],l.o[1]-A[1]],l.d)/den;if(t<-1e-6||t>1+1e-6)continue;near(A[0]+t*e[0],A[1]+t*e[1])}}}}
   if(best)return best;bd=re;
   for(const s of list){const b=aabb(s);if(P.x<b.l-re||P.x>b.r+re||P.y<b.t-re||P.y>b.b+re)continue;
     for(const r of geoOf(s).rings)for(let i=0;i<r.length-1;i++){const[ax,ay]=r[i],[bx,by]=r[i+1],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;if(!L2)continue;
@@ -1353,7 +1365,7 @@ function mSnap(P,from,shift,skip){
   doc.shapes.forEach(s=>{if(isH(s))return;const b=aabb(s),cx=(b.l+b.r)/2,cy=(b.t+b.b)/2;pts.push([b.l,b.t],[b.r,b.t],[b.l,b.b],[b.r,b.b],[cx,b.t],[cx,b.b],[b.l,cy],[b.r,cy],[cx,cy])});
   (doc.measures||[]).forEach(m=>{if(m.id!==skip)pts.push([m.x1,m.y1],[m.x2,m.y2])});
   let best=null,bd=12/view.s;for(const[x,y]of pts){const d=Math.hypot(x-Q.x,y-Q.y);if(d<bd){bd=d;best={x,y}}}
-  const ps=ptSnap(Q);if(ps&&(ps.kind==='vert'?Math.hypot(ps.x-Q.x,ps.y-Q.y)<bd:!best))best={x:ps.x,y:ps.y,kind:ps.kind};
+  const ps=ptSnap(Q);if(ps&&(ps.kind!=='edge'?Math.hypot(ps.x-Q.x,ps.y-Q.y)<bd:!best))best={x:ps.x,y:ps.y,kind:ps.kind};
   if(best){snapKind=best.kind||'vert';return best}snapKind=null;
   const[ax,gx]=bestSnap([Q.x],snapTargets('x',[])),[ay,gy]=bestSnap([Q.y],snapTargets('y',[]));if(ax!=null){Q.x+=ax;guides.x=gx}if(ay!=null){Q.y+=ay;guides.y=gy}
   if(from&&guides.x==null&&guides.y==null&&SN.rot){const d=Math.hypot(Q.x-from.x,Q.y-from.y),a0=Math.atan2(Q.y-from.y,Q.x-from.x),a=step(a0);if(d>0&&Math.abs(a0-a)*d<7/view.s)Q={x:from.x+d*Math.cos(a),y:from.y+d*Math.sin(a)}}
@@ -1419,7 +1431,7 @@ function knifeSVG(){if(!knife)return'';const k=1/view.s;let o='';
   const pts=drag&&drag.mode==='knife'?drag.pts:null;
   if(pts&&pts.length>1)o+=`<polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#fff" stroke-width="${4*k}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#e03131" stroke-width="${2*k}" stroke-dasharray="${7*k} ${4*k}" stroke-linecap="round" stroke-linejoin="round"/>`;
   const h=pts?(knStraight?pts[pts.length-1]:null):knife.hover;
-  if(h&&snapKind&&knStraight)o+=snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`;
+  if(h&&snapKind&&knStraight)o+=snapKind==='cross'?`<g stroke="#e03131" stroke-width="${2*k}"><circle cx="${h.x}" cy="${h.y}" r="${6*k}" fill="#fff"/><path d="M${h.x-3.5*k} ${h.y-3.5*k}L${h.x+3.5*k} ${h.y+3.5*k}M${h.x+3.5*k} ${h.y-3.5*k}L${h.x-3.5*k} ${h.y+3.5*k}"/></g>`:snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`;
   if(h)o+=`<g stroke="#e03131" stroke-width="${1.5*k}" fill="none"><circle cx="${h.x}" cy="${h.y}" r="${6*k}"/><line x1="${h.x-11*k}" y1="${h.y}" x2="${h.x+11*k}" y2="${h.y}"/><line x1="${h.x}" y1="${h.y-11*k}" x2="${h.x}" y2="${h.y+11*k}"/></g>`;
   if(pts&&pts[0])o+=`<circle cx="${pts[0].x}" cy="${pts[0].y}" r="${4*k}" fill="#e03131"/>`;
   return o?`<g pointer-events="none">${o}</g>`:''}
@@ -2747,6 +2759,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
