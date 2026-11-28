@@ -568,10 +568,16 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='46';
+const APP_VERSION='47';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
+// a group counts as one item for align, spacing and size matching, as long as the whole group is selected
+function selUnits(ss){const out=[],byG={};
+  for(const s of ss){if(s.g&&!inG&&doc.shapes.filter(x=>x.g===s.g).every(x=>ss.includes(x))){if(!byG[s.g]){byG[s.g]={shapes:[]};out.push(byG[s.g])}byG[s.g].shapes.push(s)}else out.push({shapes:[s]})}
+  out.forEach(u=>{u.box=()=>union(u.shapes);u.move=(dx,dy)=>u.shapes.forEach(s=>{s.x+=dx;s.y+=dy});u.locked=u.shapes.every(isL)});return out}
+function unitScale(u,sx,sy){const b=u.box(),cx=(b.l+b.r)/2,cy=(b.t+b.b)/2;
+  u.shapes.forEach(s=>{const c=Math.cos(rad(s.r)),n=Math.sin(rad(s.r)),w=s.w,h=s.h;s.x=cx+(s.x-cx)*sx;s.y=cy+(s.y-cy)*sy;s.w=w*Math.hypot(sx*c,sy*n);s.h=h*Math.hypot(sx*n,sy*c)})}
 const keyShape=()=>{const ss=selShapes();if(ss.length<2)return null;return ss.find(s=>s.id===keyId)||ss[0]};
 try{const s=JSON.parse(localStorage.getItem('tessera.doc')||'null');if(s&&Array.isArray(s.shapes))doc=s}catch(e){}
 if(!doc) doc={bg:'#ffffff',W:1080,H:1080,shapes:[]};
@@ -1850,28 +1856,33 @@ function act(name,arg){
     case'dup':{if(!ss.length)return;pushUndo();const k=snapOn?20:16,gm={};const idm={};const cl=ss.map(s=>{const n={...JSON.parse(JSON.stringify(s)),id:'s'+(nid++),x:s.x+k,y:s.y+k,locked:false,g:s.g?(gm[s.g]=gm[s.g]||gid()):undefined};idm[s.id]=n.id;return n});cl.forEach(n=>{if(n.tp&&idm[n.tp.ref])n.tp.ref=idm[n.tp.ref]});doc.shapes.push(...cl);sel=cl.map(s=>s.id);toast(cl.length>1?`Duplicated ${cl.length} shapes`:'Duplicated');break}
     case'del':{if(!ss.length){if(mSel)delMeasure(mSel);return}pushUndo();doc.shapes=doc.shapes.filter(s=>!sel.includes(s.id));toast(ss.length>1?`Deleted ${ss.length} shapes`:'Deleted');sel=[];break}
     case'align':{if(!ss.length)return;pushUndo();
-      const mode=ss.length===1?'canvas':alignTo, ks=keyShape();
-      const box=mode==='canvas'?{l:0,r:W,t:0,b:H}:mode==='key'&&ks?aabb(ks):union(ss);
-      ss.filter(s=>!(mode==='key'&&s===ks)&&!isL(s)).forEach(s=>{const b=aabb(s);if(arg==='l')s.x+=box.l-b.l;if(arg==='r')s.x+=box.r-b.r;if(arg==='c')s.x+=(box.l+box.r)/2-s.x;if(arg==='t')s.y+=box.t-b.t;if(arg==='b')s.y+=box.b-b.b;if(arg==='m')s.y+=(box.t+box.b)/2-s.y});break}
+      const U=selUnits(ss),mode=U.length===1?'canvas':alignTo,ks=keyShape(),ku=ks&&mode==='key'?U.find(u=>u.shapes.includes(ks)):null;
+      const box=mode==='canvas'?{l:0,r:W,t:0,b:H}:ku?ku.box():union(ss);
+      U.filter(u=>u!==ku&&!u.locked).forEach(u=>{const b=u.box();let dx=0,dy=0;
+        if(arg==='l')dx=box.l-b.l;if(arg==='r')dx=box.r-b.r;if(arg==='c')dx=(box.l+box.r)/2-(b.l+b.r)/2;
+        if(arg==='t')dy=box.t-b.t;if(arg==='b')dy=box.b-b.b;if(arg==='m')dy=(box.t+box.b)/2-(b.t+b.b)/2;u.move(dx,dy)});break}
     case'dist':case'gap':{
       // equal gaps between edges (dist) or an exact gap in px (gap); the key shape, or the first in line, stays put
-      const hz=arg==='h', need=name==='dist'?3:2; if(ss.length<need)return; pushUndo();
-      const lo=hz?'l':'t',hi=hz?'r':'b',ax=hz?'x':'y';
-      const o=[...ss].sort((a,b)=>aabb(a)[lo]-aabb(b)[lo]);
+      const hz=arg==='h', need=name==='dist'?3:2,U=selUnits(ss); if(U.length<need)return toast(`Select at least ${need} shapes or groups`); pushUndo();
+      const lo=hz?'l':'t',hi=hz?'r':'b',mv=(u,d)=>hz?u.move(d,0):u.move(0,d);
+      const o=[...U].sort((a,b)=>a.box()[lo]-b.box()[lo]);
       let gap;
-      if(name==='dist'){const span=aabb(o[o.length-1])[hi]-aabb(o[0])[lo];const sum=o.reduce((t,s)=>{const b=aabb(s);return t+b[hi]-b[lo]},0);gap=(span-sum)/(o.length-1)}
+      if(name==='dist'){const span=o[o.length-1].box()[hi]-o[0].box()[lo];const sum=o.reduce((t,u)=>{const b=u.box();return t+b[hi]-b[lo]},0);gap=(span-sum)/(o.length-1)}
       else gap=gapVal;
-      const ks=name==='gap'&&alignTo==='key'?keyShape():null, ki=ks?o.indexOf(ks):0;
-      for(let i=ki+1;i<o.length;i++){const p=aabb(o[i-1]),b=aabb(o[i]);o[i][ax]+=p[hi]+gap-b[lo]}
-      for(let i=ki-1;i>=0;i--){const n=aabb(o[i+1]),b=aabb(o[i]);o[i][ax]+=n[lo]-gap-b[hi]}
+      const ks=name==='gap'&&alignTo==='key'?keyShape():null, ki=ks?Math.max(0,o.findIndex(u=>u.shapes.includes(ks))):0;
+      for(let i=ki+1;i<o.length;i++){const p=o[i-1].box(),b=o[i].box();mv(o[i],p[hi]+gap-b[lo])}
+      for(let i=ki-1;i>=0;i--){const n=o[i+1].box(),b=o[i].box();mv(o[i],n[lo]-gap-b[hi])}
       toast(name==='dist'?`Even gaps of ${Math.round(gap)} px`:`Gaps set to ${gap} px`);break}
-    case'match':{const ks=keyShape()||[...ss].sort((a,b)=>b.w*b.h-a.w*a.h)[0];if(ss.length<2)return;pushUndo();
-      ss.filter(s=>s!==ks).forEach(s=>{if(arg!=='h')s.w=ks.w;if(arg!=='w')s.h=ks.h});
+    case'match':{const U=selUnits(ss);if(U.length<2)return;pushUndo();const ar=u=>{const b=u.box();return(b.r-b.l)*(b.b-b.t)};
+      const k0=keyShape(),ku=(alignTo==='key'&&k0&&U.find(u=>u.shapes.includes(k0)))||[...U].sort((a,b)=>ar(b)-ar(a))[0];
+      if(U.every(u=>u.shapes.length===1)){const ks=ku.shapes[0];ss.filter(s=>s!==ks).forEach(s=>{if(arg!=='h')s.w=ks.w;if(arg!=='w')s.h=ks.h})}
+      else{const kb=ku.box(),kw=kb.r-kb.l,kh=kb.b-kb.t;U.filter(u=>u!==ku&&!u.locked).forEach(u=>{const b=u.box(),w=b.r-b.l,h=b.b-b.t;
+        let sx=arg!=='h'&&w?kw/w:1,sy=arg!=='w'&&h?kh/h:1;if(lockRatio&&arg!=='both'){const f=arg==='w'?sx:sy;sx=sy=f}unitScale(u,sx,sy)})}
       toast(`Matched ${arg==='w'?'width':arg==='h'?'height':'size'} of ${alignTo==='key'?'key shape':'largest shape'}`);break}
     case'alignto':alignTo=arg;if(arg==='key'&&!sel.includes(keyId))keyId=sel[0];break;
     case'keyfirst':keyId=sel[0];alignTo='key';break;
     case'keylast':keyId=sel[sel.length-1];alignTo='key';break;
-    case'swap':{if(ss.length!==2)return;pushUndo();const[a,b]=ss;[a.x,b.x]=[b.x,a.x];[a.y,b.y]=[b.y,a.y];toast('Swapped positions');break}
+    case'swap':{const U=selUnits(ss);if(U.length!==2)return;pushUndo();const[a,b]=U,A=a.box(),B=b.box(),ac={x:(A.l+A.r)/2,y:(A.t+A.b)/2},bc={x:(B.l+B.r)/2,y:(B.t+B.b)/2};a.move(bc.x-ac.x,bc.y-ac.y);b.move(ac.x-bc.x,ac.y-bc.y);toast('Swapped positions');break}
     case'savesel':return saveSelection();
     case'tpattach':return tpAttach();
     case'tppos':{const t=ss[0];if(!t||!t.tp)return;pushUndo();t.tp.pos=arg;break}
@@ -2119,7 +2130,8 @@ function pArrange(){
     ${[['x','X',f((b.l+b.r)/2)],['y','Y',f((b.t+b.b)/2)],['w','W',f(b.r-b.l)],['h','H',f(b.b-b.t)]].map(([k,l,v])=>`<label>${l}<input type="number" inputmode="decimal" id="g-${k}" data-gk="${k}" value="${v}"></label>`).join('')}
     </div>${mmPerPx()?`<p class="note">Real size ≈ ${fmtLen(b.r-b.l)} × ${fmtLen(b.b-b.t)} (from your measure scale)</p>`:''}<p class="note">X and Y are the centre of the ${oneGroup()?'group':'selection'}. Everything inside moves and scales together.</p>
     <div class="btns"><button data-act="ratio" aria-pressed="${lockRatio}">${IC.ratio}<span>Keep proportions</span></button></div></div>`}
-  if(one){
+  const U=selUnits(ss),nu=U.length;
+  if(nu===1){
     h+=`<div class="sec"><h3>Align to canvas</h3>`;
   } else {
     const ks=keyShape(), kn=ks?(ks.type==='text'?`“${esc(ks.text)}”`:shapeN(ks)):'';
@@ -2127,18 +2139,18 @@ function pArrange(){
     h+=`<div class="sec"><h3>Align to</h3><div class="seg" role="group">${T('selection','Selection')}${T('key','Key shape')}${T('canvas','Canvas')}</div>`;
     if(alignTo==='key')h+=`<p class="note">Key shape: <b>${kn}</b> stays put; the rest line up to it. Tap any selected shape on the canvas to make it the key.</p>
       <div class="btns"><button data-act="keyfirst" aria-pressed="${ks&&ks.id===sel[0]}">First selected</button><button data-act="keylast" aria-pressed="${ks&&ks.id===sel[sel.length-1]}">Last selected</button></div>`;
-    else if(alignTo==='selection')h+=`<p class="note">Shapes line up to the outer edges of the whole selection.</p>`;
-    else h+=`<p class="note">Each shape lines up to the canvas.</p>`;
+    else if(alignTo==='selection')h+=`<p class="note">Shapes and groups line up to the outer edges of the whole selection. A group moves as one piece.</p>`;
+    else h+=`<p class="note">Each shape or group lines up to the canvas.</p>`;
   }
   h+=`<div class="btns">${B('align','l','al','Left')}${B('align','c','ac','Centre')}${B('align','r','ar','Right')}${B('align','t','at','Top')}${B('align','m','am','Middle')}${B('align','b','ab','Bottom')}</div></div>`;
-  if(n>=2){
+  if(nu>=2){
     h+=`<div class="sec"><h3>Spacing</h3>`;
-    if(n>=3)h+=`<div class="btns">${B('dist','h','dh','Even gaps across')}${B('dist','v','dv','Even gaps down')}</div>`;
+    if(nu>=3)h+=`<div class="btns">${B('dist','h','dh','Even gaps across')}${B('dist','v','dv','Even gaps down')}</div>`;
     h+=`<div class="row"><label for="gap">Exact gap</label><div class="num" style="grid-template-columns:80px;flex:0 0 auto"><input type="number" inputmode="decimal" id="gap" value="${gapVal}"></div>
       <div class="btns">${B('gap','h','dh','Across')}${B('gap','v','dv','Down')}</div></div></div>
-      <div class="sec"><h3>Match size of ${alignTo==='key'?'key shape':'largest shape'}</h3><div class="btns">
+      <div class="sec"><h3>Match size of ${alignTo==='key'?'key shape':'largest'}</h3><div class="btns">
       <button data-act="match" data-arg="w">Same width</button><button data-act="match" data-arg="h">Same height</button><button data-act="match" data-arg="both">Same size</button>
-      ${n===2?B('swap','','fh','Swap places'):''}</div></div>`;
+      ${nu===2?B('swap','','fh','Swap places'):''}</div></div>`;
   }
   h+=`<div class="sec"><h3>Flip &amp; order</h3><div class="btns">${B('flip','h','fh','Mirror')}${B('flip','v','fv','Flip')}</div>
     <div class="btns">${B('order','front','front','To front')}${B('order','fwd','fwd','Forward')}${B('order','bwd','bwd','Backward')}${B('order','back','back','To back')}</div></div>`;
@@ -2822,6 +2834,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
