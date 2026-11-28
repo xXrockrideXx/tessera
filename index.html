@@ -240,8 +240,9 @@ select.tin{padding:8px 10px}
 .layers{display:grid;gap:4px}
 .bgrow{display:flex;gap:12px;align-items:center}
 .bgthumb{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:0 0 auto}
-.gr{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:8px;padding:2px 4px}
+.gr{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;align-items:center;gap:8px;padding:2px 4px}
 .gr .ga{font-size:13px;color:var(--muted);font-family:var(--f-mono)}
+.gr .gdot{width:24px;height:24px;border-radius:50%;border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line);position:relative;overflow:hidden;cursor:pointer}.gr .gdot input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
 .gr .ib{width:34px;height:34px}.gr .ib svg{width:18px;height:18px}
 .tabs button{font-size:14px}
 .lr{display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;cursor:pointer}
@@ -554,7 +555,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='36';
+const APP_VERSION='37';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -764,14 +765,15 @@ function angSnap(pts,lockX,lockY){
       const dist=Math.hypot(dx,dy);if(dist<thr&&(!best||dist<best.dist))best={dx,dy,dist,id:g.id}}}
   return best;
 }
+const GUIDE_COLS=['#139fcf','#e0457b','#e8590c','#f59f00','#2f9e44','#7048e8','#1b232d','#ffffff'];
 function guidesSVG(){
   if(!doc.gopt.show||!doc.guides.length)return'';
-  const k=1/view.s,C='#139fcf',PK='#e0457b';let o='';
-  for(const g of doc.guides){
+  const k=1/view.s,GC=doc.gopt.color||'#139fcf',da=doc.gopt.dash?` stroke-dasharray="${6*k} ${4*k}"`:'',wf=doc.gopt.thick?1.8:1;let o='';
+  for(const g of doc.guides){const C=g.c||GC,PK=C.toLowerCase()==='#e0457b'?'#e8590c':'#e0457b';
     const v=g.axis==='v',an=g.axis==='a',act=guideDrag===g,hit=angHit===g.id,foc=gFocus===g.id;
     let ln;if(an){const d=gDir(g),L=100000;ln=`x1="${g.x-d.x*L}" y1="${g.y-d.y*L}" x2="${g.x+d.x*L}" y2="${g.y+d.y*L}"`}
     else ln=v?`x1="${g.pos}" x2="${g.pos}" y1="-100000" y2="100000"`:`y1="${g.pos}" y2="${g.pos}" x1="-100000" x2="100000"`;
-    o+=`<line ${ln} stroke="${hit?PK:C}" stroke-width="${(act||hit||foc?1.9:1.2)*k}" pointer-events="none"/>`;
+    o+=`<line ${ln} stroke="${hit?PK:C}" stroke-width="${(act||hit||foc?1.9:1.2)*wf*k}"${act||hit?'':da} pointer-events="none"/>`;
     if(!doc.gopt.lock)o+=`<line ${ln} stroke="transparent" stroke-width="${18*k}" data-g="${g.id}" pointer-events="stroke" style="cursor:${an?'move':v?'ew-resize':'ns-resize'}"/>`;
     if(act&&an){const lab=Math.round(g.ang*10)/10;o+=`<g pointer-events="none"><rect x="${g.x+14*k}" y="${g.y-30*k}" width="${52*k}" height="${18*k}" rx="${9*k}" fill="${C}"/><text x="${g.x+40*k}" y="${g.y-21*k}" font-size="${11*k}" fill="#fff" text-anchor="middle" dominant-baseline="central" font-family="JetBrains Mono, monospace">${lab}°</text></g>`}
     else if(act){const lab=Math.round(g.pos),lx=v?g.pos:-28*k,ly=v?-16*k:g.pos;
@@ -1796,6 +1798,10 @@ function act(name,arg){
     case'gridshow':doc.grid.show=!doc.grid.show;break;
     case'gsize':doc.grid.size=+arg;doc.grid.show=true;break;
     case'gshow':doc.gopt.show=!doc.gopt.show;break;
+    case'gcol':doc.gopt.color=arg;doc.gopt.show=true;break;
+    case'gdash':doc.gopt.dash=!doc.gopt.dash;break;
+    case'gthick':doc.gopt.thick=!doc.gopt.thick;break;
+    case'gcolreset':pushUndo();doc.guides.forEach(g=>delete g.c);toast('All guides use the guide colour again');break;
     case'glock':doc.gopt.lock=!doc.gopt.lock;break;
     case'gadd':{if(arg==='a'){pushUndo();const c=visibleCenter(),g={id:gid(),axis:'a',x:Math.round(c.x),y:Math.round(c.y),ang:gAngDef};doc.guides.push(g);doc.gopt.show=true;gFocus=g.id;toast(`Angled guide added at ${gAngDef}°. Drag the round handle to turn it`);break}
       pushUndo();const c=visibleCenter();let p=arg==='v'?c.x:c.y,n=0;while(!addGuide(arg,p+n*20)&&n<50)n++;doc.gopt.show=true;toast(`${arg==='v'?'Vertical':'Horizontal'} guide added — drag it into place`);break}
@@ -2034,12 +2040,16 @@ function pGrid(){
       <button data-act="gpre" data-arg="centre">Centre lines</button><button data-act="gpre" data-arg="thirds">Thirds</button><button data-act="gsel" ${sel.length?'':'disabled'}>Around selection</button></div>
     <div class="row"><button class="pbtn" data-act="gpre" data-arg="margin" style="padding:8px 12px">Margins</button><div class="num" style="grid-template-columns:76px;flex:0 0 auto"><input type="number" inputmode="numeric" id="gmar" value="${mar}" aria-label="Margin in px"></div><span class="note">px in from each edge</span></div>
     <div class="btns">${P('gshow','',doc.gopt.show,'Show guides')}${P('glock','',doc.gopt.lock,'Lock guides')}<button data-act="gclear" ${doc.guides.length?'':'disabled'}>Clear all</button></div>
+    <h3 style="margin-top:12px">Guide colour</h3>
+    <div class="sw">${GUIDE_COLS.map(c=>`<button style="background:${c}" data-act="gcol" data-arg="${c}" aria-pressed="${(doc.gopt.color||'#139fcf')===c}" title="${c}" aria-label="Guide colour ${c}"></button>`).join('')}<label title="Custom guide colour"><input type="color" id="gcust" value="${doc.gopt.color||'#139fcf'}" aria-label="Custom guide colour"></label></div>
+    <div class="btns">${P('gdash','',!!doc.gopt.dash,'Dashed')}${P('gthick','',!!doc.gopt.thick,'Thicker')}${doc.guides.some(g=>g.c)?'<button data-act="gcolreset">Use one colour for all</button>':''}</div>
     <p class="note">Drag a guide to move it, or drag it off the canvas to remove it. Tap a guide to show its round turning handle; it clicks into 15° steps. Shapes and points snap to angled guides too.</p></div>`;
   if(doc.guides.length){
     const gs=[...doc.guides].sort((a,b)=>a.axis.localeCompare(b.axis)||((a.pos??a.ang)-(b.pos??b.ang)));
     h+=`<div class="sec"><h3>${gs.length} guide${gs.length>1?'s':''}</h3><div class="layers">`+gs.map(g=>`<div class="gr"><span class="ga">${g.axis==='a'?'∠ Angled':g.axis==='v'?'│ Vertical':'— Horizontal'}</span>
       ${g.axis==='a'?'<span></span>':`<div class="num" style="grid-template-columns:76px"><input type="number" inputmode="decimal" data-gp="${g.id}" value="${Math.round(g.pos*10)/10}" aria-label="Guide position"></div>`}
       <div class="num" style="grid-template-columns:66px"><label style="display:flex;align-items:center;gap:4px">∠<input type="number" inputmode="decimal" data-gang="${g.id}" value="${g.axis==='a'?Math.round(g.ang*10)/10:g.axis==='v'?90:0}" aria-label="Guide angle in degrees"></label></div>
+      <label class="gdot" title="This guide's colour" style="background:${g.c||doc.gopt.color||'#139fcf'}"><input type="color" data-gc="${g.id}" value="${g.c||doc.gopt.color||'#139fcf'}" aria-label="Colour of this guide"></label>
       <button class="ib" data-act="gdel" data-arg="${g.id}" aria-label="Remove guide" title="Remove guide">${IC.del}</button></div>`).join('')+`</div></div>`;
   }
   {const M=doc.measures||[],k=mmPerPx(),u=mUnit();
@@ -2108,6 +2118,8 @@ panel.addEventListener('input',e=>{
   if(el.dataset.gp){const g=doc.guides.find(x=>x.id===el.dataset.gp),v=parseFloat(el.value);if(!g||isNaN(v))return;if(!editing){pushUndo();editing=true}g.pos=v;renderCanvas();return}
   if(el.id==='cw'){pendW=parseFloat(el.value)||null;return}
   if(el.id==='ch'){pendH=parseFloat(el.value)||null;return}
+  if(el.id==='gcust'){doc.gopt.color=el.value;renderCanvas();return}
+  if(el.dataset.gc){const g=doc.guides.find(x=>x.id===el.dataset.gc);if(!g)return;if(!editing){pushUndo();editing=true}g.c=el.value;el.parentNode.style.background=el.value;renderCanvas();return}
   if(el.id==='cust'){if(!editing){pushUndo();editing=true}
     if(styleT==='bg')doc.bg=el.value;else ss.forEach(s=>{s[styleT]=el.value;if(styleT==='stroke'&&!s.sw)s.sw=6});
     if(styleT==='fill')lastFill=el.value;renderCanvas();return}
@@ -2125,6 +2137,7 @@ panel.addEventListener('input',e=>{
   renderCanvas();
 });
 panel.addEventListener('change',e=>{
+  if(e.target.id==='gcust'||e.target.dataset.gc){editing=false;save();renderPanel();return}
   if(e.target.dataset.gang){const g=doc.guides.find(x=>x.id===e.target.dataset.gang);if(g){normGuide(g);gAngDef=g.axis==='a'?g.ang:gAngDef}editing=false;save();renderPanel();renderCanvas();return}
   if(e.target.id==='lyname'){const l=doc.layers.find(x=>x.id===doc.aly);if(l&&!l.name.trim())l.name='Layer';editing=false;save();renderPanel();renderTop();return}
   const ss=selShapes();
@@ -2636,6 +2649,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
