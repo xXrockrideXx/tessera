@@ -568,7 +568,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='45';
+const APP_VERSION='46';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -2114,6 +2114,11 @@ function pArrange(){
   if(one){const f=v=>Math.round(v);h+=`<div class="sec"><h3>Position &amp; size</h3><div class="num">
     ${[['x','X',f(one.x)],['y','Y',f(one.y)],['w','W',f(one.w)],['h','H',f(one.h)],['r','°',f(one.r)]].map(([k,l,v])=>`<label>${l}<input type="number" inputmode="decimal" id="n-${k}" data-k="${k}" value="${v}"></label>`).join('')}
     </div>${mmPerPx()?`<p class="note">Real size ≈ ${fmtLen(one.w)} × ${fmtLen(one.h)} (from your measure scale)</p>`:''}<div class="btns"><button data-act="ratio" aria-pressed="${lockRatio}">${IC.ratio}<span>Keep proportions</span></button></div></div>`}
+  else if(n>=2){const b=union(ss),f=v=>Math.round(v);
+    h+=`<div class="sec"><h3>${oneGroup()?'Group':'Selection'} position &amp; size</h3><div class="num" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    ${[['x','X',f((b.l+b.r)/2)],['y','Y',f((b.t+b.b)/2)],['w','W',f(b.r-b.l)],['h','H',f(b.b-b.t)]].map(([k,l,v])=>`<label>${l}<input type="number" inputmode="decimal" id="g-${k}" data-gk="${k}" value="${v}"></label>`).join('')}
+    </div>${mmPerPx()?`<p class="note">Real size ≈ ${fmtLen(b.r-b.l)} × ${fmtLen(b.b-b.t)} (from your measure scale)</p>`:''}<p class="note">X and Y are the centre of the ${oneGroup()?'group':'selection'}. Everything inside moves and scales together.</p>
+    <div class="btns"><button data-act="ratio" aria-pressed="${lockRatio}">${IC.ratio}<span>Keep proportions</span></button></div></div>`}
   if(one){
     h+=`<div class="sec"><h3>Align to canvas</h3>`;
   } else {
@@ -2251,7 +2256,7 @@ panel.addEventListener('click',e=>{
   if(t.dataset.act){e.stopPropagation();return act(t.dataset.act,t.dataset.arg)}
   if(t.dataset.pick)return act('pick',t.dataset.pick);
 });
-let editing=false;
+let editing=false,gEdit=null;
 panel.addEventListener('input',e=>{
   const el=e.target,ss=selShapes();
   if(el.id==='bgop'&&doc.bgImg){if(!editing){pushUndo();editing=true}doc.bgImg.op=el.value/100;$('bgopv').textContent=el.value+'%';renderCanvas();return}
@@ -2279,6 +2284,18 @@ panel.addEventListener('input',e=>{
   else if(el.id==='tpgap'){ss[0].tp.gap=+el.value;$('tpgapv').textContent=el.value+'px'}
   else if(el.id==='tpat'){ss[0].tp.at=+el.value/1000;$('tpatv').textContent=Math.round(+el.value/10)+'%'}
   else if(el.id==='txt'){const s=ss[0],old=(s.text||'').length||1;s.text=el.value;const nl=Math.max(1,el.value.length);s.w=Math.max(20,s.w*nl/old)}
+  else if(el.dataset.gk){const v=parseFloat(el.value);if(isNaN(v))return;const k=el.dataset.gk;
+    if(!gEdit){const b=union(ss);gEdit={cx:(b.l+b.r)/2,cy:(b.t+b.b)/2,w0:b.r-b.l,h0:b.b-b.t,starts:ss.map(s=>({s,x:s.x,y:s.y,w:s.w,h:s.h,r:s.r}))}}
+    const G=gEdit;let dx=0,dy=0,sx=1,sy=1;
+    const cur=k2=>{const el2=$('g-'+k2);const n=el2?parseFloat(el2.value):NaN;return n};
+    // all four boxes together describe the target, so typing one after another builds on the earlier ones
+    const tx=cur('x'),ty=cur('y'),tw=cur('w'),th=cur('h');
+    if(!isNaN(tx))dx=tx-G.cx;if(!isNaN(ty))dy=ty-G.cy;
+    if(k==='w'&&tw>0){sx=tw/G.w0;sy=lockRatio?sx:(th>0?th/G.h0:1);if(lockRatio){const hh=$('g-h');if(hh)hh.value=Math.round(G.h0*sx)}}
+    else if(k==='h'&&th>0){sy=th/G.h0;sx=lockRatio?sy:(tw>0?tw/G.w0:1);if(lockRatio){const ww=$('g-w');if(ww)ww.value=Math.round(G.w0*sy)}}
+    else{sx=tw>0?tw/G.w0:1;sy=th>0?th/G.h0:1}
+    G.starts.forEach(o=>{const c=Math.cos(rad(o.r)),n=Math.sin(rad(o.r));o.s.x=G.cx+dx+(o.x-G.cx)*sx;o.s.y=G.cy+dy+(o.y-G.cy)*sy;
+      o.s.w=o.w*Math.hypot(sx*c,sy*n);o.s.h=o.h*Math.hypot(sx*n,sy*c)})}
   else if(el.dataset.k){const v=parseFloat(el.value);if(isNaN(v))return;const s=ss[0];const k=el.dataset.k;
     if(k==='w'||k==='h'){const val=Math.max(4,v);if(lockRatio){const f=val/s[k];s.w*=f;s.h*=f}else s[k]=val}else s[k]=v}
   renderCanvas();
@@ -2289,7 +2306,7 @@ panel.addEventListener('change',e=>{
   if(e.target.id==='lyname'){const l=doc.layers.find(x=>x.id===doc.aly);if(l&&!l.name.trim())l.name='Layer';editing=false;save();renderPanel();renderTop();return}
   const ss=selShapes();
   if(e.target.id==='font'&&ss[0]){pushUndo();ss[0].font=e.target.value}
-  editing=false;save();renderTop();
+  editing=false;gEdit=null;save();renderTop();
   if(e.target.id!=='txt'&&!e.target.dataset.k)renderPanel();else renderCanvas();
 });
 panel.addEventListener('focusout',()=>{setTimeout(()=>{if(!panel.contains(document.activeElement)){editing=false;renderPanel();renderTop();save()}},0)});
@@ -2805,6 +2822,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
