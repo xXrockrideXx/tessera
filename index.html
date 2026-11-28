@@ -62,12 +62,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .sp{flex:1}
 .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
 @media (max-width:420px){.brand span{display:none}.ib{width:36px}.top{gap:1px}.sep{margin:0 2px}}
+@media (max-width:420px){.top .ib{width:32px}.top .sep{margin:0 1px}.top{padding-left:max(6px,env(safe-area-inset-left,0px));padding-right:max(6px,env(safe-area-inset-right,0px))}}
+@media (max-width:360px){.top .ib{width:31px}}
 
 /* stage */
 .stage{grid-area:stage;position:relative;overflow:hidden;background:var(--bg)}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .zoom{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:12px;font-family:var(--f-mono);font-size:12px;padding:6px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
 .eptag{position:absolute;top:12px;left:50%;transform:translateX(-50%);box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:5}
+.kbar{display:flex;gap:6px;box-shadow:none;white-space:nowrap;left:auto;right:max(12px,env(safe-area-inset-right,0px));transform:none}.kbar button{box-shadow:0 4px 14px rgba(0,0,0,.18)}.kbar #kMode{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 .qbar{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:12px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:4;max-height:calc(100% - 24px);pointer-events:none}
 .qitems{display:flex;flex-direction:column;align-items:center;gap:6px;overflow:auto;scrollbar-width:none;padding:4px;margin:-4px;pointer-events:auto}
 .qitems::-webkit-scrollbar{display:none}
@@ -330,6 +333,7 @@ select.tin{padding:8px 10px}
     <button class="ib" id="bSnap" aria-label="Smart snapping" title="Smart snapping (guides, 15° rotation)"></button>
     <button class="ib" id="bMulti" aria-label="Multi-select" title="Multi-select: tap to add shapes"></button>
     <button class="ib" id="bPen" aria-label="Pen: draw lines and curves" title="Pen: draw lines and curves (P)"></button>
+    <button class="ib" id="bKnife" aria-label="Knife: cut shapes" title="Knife: cut shapes apart (K)"></button>
     <button class="ib" id="bMeas" aria-label="Measure" title="Measure lengths (M)"></button>
     <div class="sp"></div>
     <button class="ib" id="bDup" aria-label="Duplicate" title="Duplicate (Ctrl+D)"></button>
@@ -376,6 +380,7 @@ select.tin{padding:8px 10px}
       <button class="qtoggle" id="qtoggle" aria-expanded="true" aria-controls="qitems" aria-label="Hide quick tools" title="Quick tools"></button>
     </div>
     <button class="zoom" id="zoom" title="Fit to screen">100%</button>
+    <div class="eptag kbar" id="kBar" hidden><button class="pbtn" id="kMode"></button><button class="pbtn" id="kDone">Done cutting</button></div>
     <button class="eptag pbtn" id="epDone" hidden>Done editing points</button>
     <input type="file" id="bgfile" accept="image/*" hidden>
     <input type="file" id="palfile" accept="image/*" hidden>
@@ -485,6 +490,7 @@ const IC={
  bookmark:I('<path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/><path d="M12 7v6M9 10h6"/>'),
  gang:I('<path d="M4 20 20 6" /><path d="M4 20h16" stroke-opacity=".5"/><path d="M11 20a7 7 0 0 0-1.6-4.4" />'),
  nu:I('<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>'),nd:I('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>'),nl:I('<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>'),nr:I('<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
+ knife:I('<path d="M20 4 8.5 15.5"/><path d="M20 4c-3 6-6.5 10-11.5 11.5L6 18l-2 .5.5-2 2.5-2.5"/><path d="m3 21 3-3"/>'),
  ruler:I('<path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l1.5 1.5M13 7l2 2"/>'),
  pen:I('<path d="M12 3 7 13l5 8 5-8z"/><circle cx="12" cy="13" r="1.6"/><path d="M12 3v8.4"/>'),
  tpath:I('<path d="M3 18C6 9 18 9 21 18" stroke-dasharray="2.5 2.5"/><path d="M7 12.5 9 8m-1.6 1.4h3M12 7v4.6m-1.4-4.6h2.8M15.5 8.6l1.6 4"/>'),
@@ -558,7 +564,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='39';
+const APP_VERSION='40';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -808,7 +814,7 @@ function renderCanvas(){
   if(rp&&(ep||sb||!sel.length||sel.length!==rp.ids.length||rp.ids.some(id=>!sel.includes(id))))rp=null;
   world.setAttribute('transform',`matrix(${view.s} 0 0 ${view.s} ${view.tx} ${view.ty})`);
   world.innerHTML=`<defs><clipPath id="artclip"><rect width="${W}" height="${H}"/></clipPath></defs><rect class="artshadow" x="0" y="0" width="${W}" height="${H}" fill="${doc.bg}"/>`+bgImgSVG(false)+
-    gridSVG()+`<g clip-path="none">${shapesSVG()}</g>`+guidesSVG()+measuresSVG()+overlay();
+    gridSVG()+`<g clip-path="none">${shapesSVG()}</g>`+guidesSVG()+measuresSVG()+knifeSVG()+overlay();
   let tpChanged=false;
   for(const s of doc.shapes){if(!isPathText(s))continue;const el=world.querySelector(`[data-id="${s.id}"] text`);if(!el)continue;
     try{const b=el.getBBox(),nb={l:b.x,t:b.y,r:b.x+b.width,b:b.y+b.height},ob=tpBox[s.id];
@@ -843,7 +849,7 @@ function fitLyText(els){els.forEach(el=>{if(!el)return;el.style.fontSize='';el.s
   el.style.whiteSpace=''})}
 function setLyOpen(v){lyOpen=v;try{localStorage.setItem('tessera.lyOpen',v?'1':'0')}catch(e){}renderLyMenu()}
 function renderTop(){renderLyMenu();renderNpad();
-  $('bPen').setAttribute('aria-pressed',!!pen);$('bMeas').setAttribute('aria-pressed',!!meas);
+  $('bPen').setAttribute('aria-pressed',!!pen);$('bMeas').setAttribute('aria-pressed',!!meas);$('bKnife').setAttribute('aria-pressed',!!knife);renderKbar();
   $('bUndo').disabled=sb?!sb.hist.length:!undo.length;$('bRedo').disabled=!!sb||!redo.length;
   $('bDup').disabled=!sel.length||!!sb;$('bDel').disabled=(!sel.length&&!mSel)||!!sb;
   $('bSnap').setAttribute('aria-pressed',snapOn);$('bMulti').setAttribute('aria-pressed',multi);
@@ -955,6 +961,7 @@ cv.addEventListener('pointerdown',e=>{
   if(e.button===1||e.button===2||spaceDown){drag={mode:'pan',sx:e.clientX,sy:e.clientY,tx:view.tx,ty:view.ty};return}
   const hEl=e.target.closest('[data-h]'), sEl=e.target.closest('[data-id]'), gEl=e.target.closest('[data-g]');
   const prev=snap();
+  if(knife){const A=knStraight?knSnap(P,null,false):P;knife.hover=null;drag={mode:'knife',pts:[A],prev,sx:e.clientX,sy:e.clientY};renderCanvas();return}
   {const mhEl=e.target.closest('[data-mh]'),mEl=e.target.closest('[data-m]');
    if(mhEl&&mSel&&mById(mSel)){drag={mode:'mend',m:mById(mSel),end:mhEl.dataset.mh,prev,sx:e.clientX,sy:e.clientY};return}
    if(mEl&&!pen&&!ep&&!sb){mSel=mEl.dataset.m;sel=[];inG=null;drag={mode:'mtap',id:mSel,prev,sx:e.clientX,sy:e.clientY};renderAfterSel();return}
@@ -1026,6 +1033,9 @@ cv.addEventListener('pointermove',e=>{
   if(!drag)return;
   const P=toWorld(e.clientX,e.clientY);
   if(drag.mode==='pan'){view.tx=drag.tx+e.clientX-drag.sx;view.ty=drag.ty+e.clientY-drag.sy;view.auto=false;renderCanvas();return}
+  if(drag.mode==='knife'){const a=drag.pts[0];
+    if(knStraight)drag.pts=[a,knSnap(P,a,e.shiftKey)];else{const l=drag.pts[drag.pts.length-1];if(Math.hypot(P.x-l.x,P.y-l.y)*view.s>3)drag.pts.push(P)}
+    drag.changed=true;renderCanvas();return}
   if(drag.mode==='mnew'){const m=drag.m,Q=mSnap(P,{x:m.x1,y:m.y1},e.shiftKey,null);m.x2=Q.x;m.y2=Q.y;drag.changed=true;renderCanvas();return}
   if(drag.mode==='mend'){const m=drag.m,o=drag.end==='1'?{x:m.x2,y:m.y2}:{x:m.x1,y:m.y1},Q=mSnap(P,o,e.shiftKey,m.id);if(drag.end==='1'){m.x1=Q.x;m.y1=Q.y}else{m.x2=Q.x;m.y2=Q.y}drag.changed=true;renderCanvas();return}
   if(drag.mode==='mtap'){if(!drag.changed&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)return;const m=mById(drag.id);if(!m)return;if(!drag.P0){drag.P0=P;drag.o={...m}}drag.changed=true;
@@ -1177,6 +1187,9 @@ function endPtr(e){
   ptrs.delete(e.pointerId);
   if(pinch){if(ptrs.size<2)pinch=null;return}
   if(!drag)return;
+  if(drag.mode==='knife'){const d=drag;drag=null;guides={x:null,y:null};
+    const L=d.pts.reduce((t,p,i)=>i?t+Math.hypot(p.x-d.pts[i-1].x,p.y-d.pts[i-1].y):0,0);
+    if(L*view.s<10){renderCanvas();return}knifeCut(d.pts,d.prev);renderCanvas();return}
   if(drag.mode==='mnew'){const m=drag.m,pv=drag.prev;drag=null;guides={x:null,y:null};
     if(mLen(m)*view.s<8){renderCanvas();return}
     doc.measures=doc.measures||[];doc.measures.push(m);pushUndo(pv);mSel=m.id;refresh();
@@ -1307,7 +1320,7 @@ function mmPerPx(){const sc=doc.mscale;if(!sc)return null;if(sc.ref){const r=mBy
 const mUnit=()=>doc.mscale?(doc.mscale.show||doc.mscale.unit):'px';
 function fmtNum(v){return v>=100?String(Math.round(v)):v>=10?v.toFixed(1):v.toFixed(2)}
 function fmtLen(px){const k=mmPerPx();if(!k)return `${Math.round(px)} px`;const u=mUnit();return `${fmtNum(px*k/MU[u])} ${u}`}
-function startMeasure(){if(pen)cancelPen();sel=[];ep=null;sb=null;rp=null;inG=null;meas={hover:null};doc.mshow=true;renderAfterSel();
+function startMeasure(){if(pen)cancelPen();knife=null;sel=[];ep=null;sb=null;rp=null;inG=null;meas={hover:null};doc.mshow=true;renderAfterSel();
   toast((doc.measures||[]).length?'Measure: drag to draw another line':'Measure: drag across something to measure it')}
 function endMeasure(){meas=null;guides={x:null,y:null};renderAfterSel()}
 function mSnap(P,from,shift,skip){
@@ -1371,6 +1384,50 @@ function measSheet(id){
 }
 cv.addEventListener('pointermove',e=>{if(!meas||ptrs.size)return;meas.hover=mSnap(toWorld(e.clientX,e.clientY),null,false,null);renderCanvas()});
 
+// ---------- knife: draw a line across shapes to cut them into separate pieces ----------
+let knife=null,knStraight=(()=>{try{return localStorage.getItem('tessera.knStraight')!=='0'}catch(e){return true}})();
+function startKnife(){if(pen)cancelPen();meas=null;mSel=null;ep=null;sb=null;rp=null;inG=null;
+  const t=selShapes().filter(s=>s.type!=='text'&&!isL(s)).map(s=>s.id);
+  knife={targets:t.length?t:null,hover:null,last:[]};sel=[];renderAfterSel();
+  toast(t.length?`Knife: draw across the ${t.length} selected shape${t.length>1?'s':''} to cut ${t.length>1?'them':'it'}`:'Knife: draw a line right across a shape to cut it')}
+function endKnife(){const last=knife&&knife.last;knife=null;guides={x:null,y:null};if(last&&last.length)sel=last.filter(id=>byId(id));renderAfterSel()}
+function renderKbar(){const b=$('kBar');if(!b)return;b.hidden=!knife;if(!knife)return;$('kMode').textContent=knStraight?'Cut: Straight':'Cut: Freehand';$('kMode').title=knStraight?'Switch to freehand cuts':'Switch to straight cuts'}
+function knSnap(P,from,shift){return mSnap(P,from,shift,null)}
+function knifeSVG(){if(!knife)return'';const k=1/view.s;let o='';
+  const pts=drag&&drag.mode==='knife'?drag.pts:null;
+  if(pts&&pts.length>1)o+=`<polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#fff" stroke-width="${4*k}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#e03131" stroke-width="${2*k}" stroke-dasharray="${7*k} ${4*k}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const h=pts?(knStraight?pts[pts.length-1]:null):knife.hover;
+  if(h)o+=`<g stroke="#e03131" stroke-width="${1.5*k}" fill="none"><circle cx="${h.x}" cy="${h.y}" r="${6*k}"/><line x1="${h.x-11*k}" y1="${h.y}" x2="${h.x+11*k}" y2="${h.y}"/><line x1="${h.x}" y1="${h.y-11*k}" x2="${h.x}" y2="${h.y+11*k}"/></g>`;
+  if(pts&&pts[0])o+=`<circle cx="${pts[0].x}" cy="${pts[0].y}" r="${4*k}" fill="#e03131"/>`;
+  return o?`<g pointer-events="none">${o}</g>`:''}
+function rdp(P,eps){if(P.length<3)return P;let dm=0,ix=0;const a=P[0],b=P[P.length-1],L=Math.hypot(b.x-a.x,b.y-a.y)||1e-9;
+  for(let i=1;i<P.length-1;i++){const d=Math.abs((b.x-a.x)*(a.y-P[i].y)-(a.x-P[i].x)*(b.y-a.y))/L;if(d>dm){dm=d;ix=i}}
+  return dm>eps?[...rdp(P.slice(0,ix+1),eps).slice(0,-1),...rdp(P.slice(ix),eps)]:[a,b]}
+function isOpenPath(s){if(s.type!=='path'||!s.pd)return false;try{return parsePD(s.pd).some(c=>c.open)}catch(e){return false}}
+function knifeCut(line,prev){
+  const PC=window.polygonClipping;if(!PC){toast('Shape tools could not load. Check your connection and reload.');return}
+  const pts=rdp(line,1/view.s);if(pts.length<2)return;
+  // the blade: a hair-thin strip along the line (a twentieth of a pixel), so the pieces still meet exactly
+  const e=.025,blade=[];
+  for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],L=Math.hypot(b.x-a.x,b.y-a.y);if(L<1e-6)continue;const dx=(b.x-a.x)/L*e,dy=(b.y-a.y)/L*e,nx=-dy,ny=dx;
+    const r=[[a.x-dx+nx,a.y-dy+ny],[b.x+dx+nx,b.y+dy+ny],[b.x+dx-nx,b.y+dy-ny],[a.x-dx-nx,a.y-dy-ny]];r.push(r[0]);blade.push([r])}
+  if(!blade.length)return;
+  const lb={l:Math.min(...pts.map(p=>p.x)),r:Math.max(...pts.map(p=>p.x)),t:Math.min(...pts.map(p=>p.y)),b:Math.max(...pts.map(p=>p.y))};
+  const cand=doc.shapes.filter(s=>s.type!=='text'&&!isH(s)&&!isL(s)&&!isOpenPath(s)&&(!knife.targets||knife.targets.includes(s.id))).filter(s=>{const b=aabb(s);return!(b.r<lb.l||b.l>lb.r||b.b<lb.t||b.t>lb.b)});
+  let cut=0,made=[],skipped=0;const before=snap();
+  for(const s of cand){let res;
+    try{res=clipRetry(g=>PC.difference(g[0],...g.slice(1)),[flatten(s),...blade]).filter(p=>polyArea(p)>1)}catch(err){skipped++;continue}
+    if(res.length<2)continue;
+    const pieces=res.map((p,i)=>{const n=mpToShape([p],s,(s.name||shapeN(s))+' piece');if(!n)return null;n.ly=s.ly;if(s.g)n.g=s.g;return n}).filter(Boolean);
+    if(pieces.length<2)continue;
+    const at=doc.shapes.indexOf(s);doc.shapes.splice(at,1,...pieces);
+    if(knife.targets){knife.targets=knife.targets.filter(id=>id!==s.id).concat(pieces.map(x=>x.id))}
+    made.push(...pieces.map(x=>x.id));cut++}
+  if(!cut){toast(skipped?'That shape couldn’t be cut — try a slightly different line':'Nothing was cut — draw the line right across a shape, from outside to outside');return}
+  pushUndo(prev);knife.last=made;refresh();
+  toast(`Cut ${cut} shape${cut>1?'s':''} into ${made.length} pieces${knife.targets?'':''} — tap Done to pick them up`)}
+cv.addEventListener('pointermove',e=>{if(!knife||ptrs.size||drag)return;knife.hover=knStraight?knSnap(toWorld(e.clientX,e.clientY),null,false):toWorld(e.clientX,e.clientY);renderCanvas()});
+
 // ---------- nudge pad: snap-aware steps (next snap point) or 1 px when snapping is off ----------
 function nudgeItems(){
   if(ep&&ep.sel.length){const s=byId(ep.id);if(!s)return null;const ns=epSelNodes();if(!ns.length)return null;
@@ -1408,7 +1465,7 @@ try{Object.assign(penPrefs,JSON.parse(localStorage.getItem('tessera.pen')||'{}')
 const penSW=()=>penPrefs.sw||Math.max(2,Math.round(Math.min(W,H)*.006));
 const penSavePrefs=()=>{try{localStorage.setItem('tessera.pen',JSON.stringify(penPrefs))}catch(e){}};
 function startPen(){
-  if(pen)return;meas=null;mSel=null;sel=[];ep=null;sb=null;rp=null;inG=null;pen={pts:[],hover:null,step:null};setCollapsed(false,true);
+  if(pen)return;meas=null;knife=null;mSel=null;sel=[];ep=null;sb=null;rp=null;inG=null;pen={pts:[],hover:null,step:null};setCollapsed(false,true);
   renderAfterSel();toast('Pen: tap for sharp points, drag for curves');
 }
 function cancelPen(){if(!pen)return;pen=null;guides={x:null,y:null};angHit=null;renderAfterSel();toast('Pen put away')}
@@ -2169,6 +2226,8 @@ $('lylist').addEventListener('change',e=>{if(e.target.id!=='lyRen')return;const 
 $('lylist').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='lyRen')e.target.blur()});
 ['pointerdown','touchstart','wheel'].forEach(t=>$('lybar').addEventListener(t,e=>e.stopPropagation(),{passive:true}));
 // ---------- top bar ----------
+$('bKnife').innerHTML=IC.knife;$('bKnife').onclick=()=>knife?endKnife():startKnife();
+$('kDone').onclick=()=>endKnife();$('kMode').onclick=()=>{knStraight=!knStraight;try{localStorage.setItem('tessera.knStraight',knStraight?'1':'0')}catch(e){}renderKbar();toast(knStraight?'Straight cuts — the ends snap, and the angle clicks into 15° steps':'Freehand cuts — draw any line')};
 $('bMeas').innerHTML=IC.ruler;$('bMeas').onclick=()=>meas?endMeasure():startMeasure();
 $('bPen').innerHTML=IC.pen;$('bPen').onclick=()=>{if(pen){pen.pts.length>=2?finishPen(false):cancelPen()}else startPen()};
 $('bMenu').innerHTML=IC.menu;$('bSnap').innerHTML=IC.magnet;$('bMulti').innerHTML=IC.multi;$('bDup').innerHTML=IC.dup;$('bDel').innerHTML=IC.del;$('bUndo').innerHTML=IC.undo;$('bRedo').innerHTML=IC.redo;
@@ -2266,6 +2325,8 @@ addEventListener('keydown',e=>{
     if(k==='escape'||k==='enter'){e.preventDefault();pen.pts.length>=2?finishPen(false):cancelPen();return}
     if(k==='backspace'||k==='delete'){e.preventDefault();if(pen.pts.length){pen.pts.pop();renderAfterSel()}return}
   }
+  if(knife&&(k==='escape'||k==='enter')){e.preventDefault();endKnife();return}
+  if(k==='k'&&!mod&&!e.shiftKey&&!pen){e.preventDefault();knife?endKnife():startKnife();return}
   if(meas&&(k==='escape'||k==='enter')){e.preventDefault();endMeasure();return}
   if(k==='m'&&!mod&&!e.shiftKey&&!pen){e.preventDefault();meas?endMeasure():startMeasure();return}
   if(k==='p'&&!mod&&!pen&&!e.shiftKey){e.preventDefault();startPen();return}
@@ -2660,6 +2721,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
