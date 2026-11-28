@@ -70,7 +70,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .zoom{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:12px;font-family:var(--f-mono);font-size:12px;padding:6px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
 .eptag{position:absolute;top:12px;left:50%;transform:translateX(-50%);box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:5}
-.kbar{display:flex;gap:6px;box-shadow:none;white-space:nowrap;left:auto;right:max(12px,env(safe-area-inset-right,0px));transform:none}.kbar button{box-shadow:0 4px 14px rgba(0,0,0,.18)}.kbar #kMode{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.kbar{display:flex;flex-direction:column;align-items:flex-end;gap:6px;box-shadow:none;white-space:nowrap;left:auto;right:max(12px,env(safe-area-inset-right,0px));transform:none}.kbar button{box-shadow:0 4px 14px rgba(0,0,0,.18)}.krow{display:flex;gap:6px}.krow[hidden]{display:none}
+.kbar .kpt{background:var(--panel);color:var(--ink);border:1px solid var(--line);display:flex;align-items:center;gap:6px}.kbar .kpt::before{content:'';width:10px;height:10px;border-radius:50%;border:2px solid #e03131;background:#fff}
+.kbar .kpt[aria-pressed="true"]{border-color:#e03131;background:#fff0f0}.kbar .kpt[aria-pressed="true"]::before{background:#e03131}.kbar .kpt.unset{opacity:.6}
+.kbar #kCut{background:#e03131;border-color:#e03131;color:#fff}.kbar #kCut:disabled{opacity:.4}.kbar #kMode{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 .qbar{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:12px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:4;max-height:calc(100% - 24px);pointer-events:none}
 .qitems{display:flex;flex-direction:column;align-items:center;gap:6px;overflow:auto;scrollbar-width:none;padding:4px;margin:-4px;pointer-events:auto}
 .qitems::-webkit-scrollbar{display:none}
@@ -380,7 +383,8 @@ select.tin{padding:8px 10px}
       <button class="qtoggle" id="qtoggle" aria-expanded="true" aria-controls="qitems" aria-label="Hide quick tools" title="Quick tools"></button>
     </div>
     <button class="zoom" id="zoom" title="Fit to screen">100%</button>
-    <div class="eptag kbar" id="kBar" hidden><button class="pbtn" id="kMode"></button><button class="pbtn" id="kDone">Done cutting</button></div>
+    <div class="eptag kbar" id="kBar" hidden><div class="krow"><button class="pbtn" id="kMode"></button><button class="pbtn" id="kDone">Done cutting</button></div>
+      <div class="krow" id="kPts"><button class="pbtn kpt" id="kA" data-k="a">Start</button><button class="pbtn kpt" id="kB" data-k="b">End</button><button class="pbtn" id="kCut">Cut</button></div></div>
     <button class="eptag pbtn" id="epDone" hidden>Done editing points</button>
     <input type="file" id="bgfile" accept="image/*" hidden>
     <input type="file" id="palfile" accept="image/*" hidden>
@@ -564,7 +568,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='44';
+const APP_VERSION='45';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -994,7 +998,8 @@ cv.addEventListener('pointerdown',e=>{
   if(e.button===1||e.button===2||spaceDown){drag={mode:'pan',sx:e.clientX,sy:e.clientY,tx:view.tx,ty:view.ty};return}
   const hEl=e.target.closest('[data-h]'), sEl=e.target.closest('[data-id]'), gEl=e.target.closest('[data-g]');
   const prev=snap();
-  if(knife){const A=knStraight?knSnap(P,null,false):P;knife.hover=null;drag={mode:'knife',pts:[A],prev,sx:e.clientX,sy:e.clientY};renderCanvas();return}
+  if(knife&&knMode==='points'){knife.hover=null;drag={mode:'kpt',prev,P0:P,sx:e.clientX,sy:e.clientY};return}
+  if(knife){const A=knMode==='straight'?knSnap(P,null,false):P;knife.hover=null;drag={mode:'knife',pts:[A],prev,sx:e.clientX,sy:e.clientY};renderCanvas();return}
   {const mhEl=e.target.closest('[data-mh]'),mEl=e.target.closest('[data-m]');
    if(mhEl&&mSel&&mById(mSel)){drag={mode:'mend',m:mById(mSel),end:mhEl.dataset.mh,prev,sx:e.clientX,sy:e.clientY};return}
    if(mEl&&!pen&&!ep&&!sb){mSel=mEl.dataset.m;sel=[];inG=null;drag={mode:'mtap',id:mSel,prev,sx:e.clientX,sy:e.clientY};renderAfterSel();return}
@@ -1068,8 +1073,11 @@ cv.addEventListener('pointermove',e=>{
   if(!drag)return;
   const P=toWorld(e.clientX,e.clientY);
   if(drag.mode==='pan'){view.tx=drag.tx+e.clientX-drag.sx;view.ty=drag.ty+e.clientY-drag.sy;view.auto=false;renderCanvas();return}
+  if(drag.mode==='kpt'){if(!drag.changed&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)return;const pp=knife.pp;
+    if(!drag.changed){drag.changed=true;if(!pp[pp.act]){if(!pp.a)pp.act='a';else if(!pp.b)pp.act='b';pp[pp.act]=knSnap(drag.P0,null,false)}drag.key=pp.act;drag.o={...pp[pp.act]}}
+    const other=pp[drag.key==='a'?'b':'a'],Q={x:drag.o.x+P.x-drag.P0.x,y:drag.o.y+P.y-drag.P0.y};pp[drag.key]=knSnap(Q,other,e.shiftKey);renderCanvas();return}
   if(drag.mode==='knife'){const a=drag.pts[0];
-    if(knStraight)drag.pts=[a,knSnap(P,a,e.shiftKey)];else{const l=drag.pts[drag.pts.length-1];if(Math.hypot(P.x-l.x,P.y-l.y)*view.s>3)drag.pts.push(P)}
+    if(knMode==='straight')drag.pts=[a,knSnap(P,a,e.shiftKey)];else{const l=drag.pts[drag.pts.length-1];if(Math.hypot(P.x-l.x,P.y-l.y)*view.s>3)drag.pts.push(P)}
     drag.changed=true;renderCanvas();return}
   if(drag.mode==='mnew'){const m=drag.m,Q=mSnap(P,{x:m.x1,y:m.y1},e.shiftKey,null);m.x2=Q.x;m.y2=Q.y;drag.changed=true;renderCanvas();return}
   if(drag.mode==='mend'){const m=drag.m,o=drag.end==='1'?{x:m.x2,y:m.y2}:{x:m.x1,y:m.y1},Q=mSnap(P,o,e.shiftKey,m.id);if(drag.end==='1'){m.x1=Q.x;m.y1=Q.y}else{m.x2=Q.x;m.y2=Q.y}drag.changed=true;renderCanvas();return}
@@ -1230,6 +1238,11 @@ function endPtr(e){
   ptrs.delete(e.pointerId);
   if(pinch){if(ptrs.size<2)pinch=null;return}
   if(!drag)return;
+  if(drag.mode==='kpt'){const d=drag;drag=null;guides={x:null,y:null};const pp=knife.pp;
+    if(!d.changed){const near=k=>pp[k]&&Math.hypot(pp[k].x-d.P0.x,pp[k].y-d.P0.y)*view.s<26;
+      if(near(pp.act)){}else if(near('a'))pp.act='a';else if(near('b'))pp.act='b';
+      else if(!pp.a){pp.a=knSnap(d.P0,null,false);pp.act='a'}else if(!pp.b){pp.b=knSnap(d.P0,pp.a,false);pp.act='b'}else pp[pp.act]=knSnap(d.P0,pp[pp.act==='a'?'b':'a'],false)}
+    renderCanvas();renderKbar();return}
   if(drag.mode==='knife'){const d=drag;drag=null;guides={x:null,y:null};
     const L=d.pts.reduce((t,p,i)=>i?t+Math.hypot(p.x-d.pts[i-1].x,p.y-d.pts[i-1].y):0,0);
     if(L*view.s<10){renderCanvas();return}knifeCut(d.pts,d.prev);renderCanvas();return}
@@ -1430,19 +1443,33 @@ function measSheet(id){
 cv.addEventListener('pointermove',e=>{if(!meas||ptrs.size)return;meas.hover=mSnap(toWorld(e.clientX,e.clientY),null,false,null);renderCanvas()});
 
 // ---------- knife: draw a line across shapes to cut them into separate pieces ----------
-let knife=null,knStraight=(()=>{try{return localStorage.getItem('tessera.knStraight')!=='0'}catch(e){return true}})();
+let knife=null,knMode=(()=>{try{const m=localStorage.getItem('tessera.knMode');if(m)return m;if(localStorage.getItem('tessera.knStraight')==='0')return'free'}catch(e){}return matchMedia('(pointer:coarse)').matches?'points':'straight'})();
+const KNM={straight:'Cut: Straight',points:'Cut: Points',free:'Cut: Freehand'},KNN={straight:'points',points:'free',free:'straight'};
 function startKnife(){if(pen)cancelPen();meas=null;mSel=null;ep=null;sb=null;rp=null;inG=null;
   const t=selShapes().filter(s=>s.type!=='text'&&!isL(s)).map(s=>s.id);
-  knife={targets:t.length?t:null,hover:null,last:[]};sel=[];renderAfterSel();
+  knife={targets:t.length?t:null,hover:null,last:[],pp:{a:null,b:null,act:'a'}};sel=[];renderAfterSel();
+  if(knMode==='points'){toast('Tap for Start · drag anywhere to adjust · then End · then Cut');return}
   toast(t.length?`Knife: draw across the ${t.length} selected shape${t.length>1?'s':''} to cut ${t.length>1?'them':'it'}`:'Knife: draw a line right across a shape to cut it')}
 function endKnife(){const last=knife&&knife.last;knife=null;guides={x:null,y:null};if(last&&last.length)sel=last.filter(id=>byId(id));renderAfterSel()}
-function renderKbar(){const b=$('kBar');if(!b)return;b.hidden=!knife;if(!knife)return;$('kMode').textContent=knStraight?'Cut: Straight':'Cut: Freehand';$('kMode').title=knStraight?'Switch to freehand cuts':'Switch to straight cuts'}
+function renderKbar(){const b=$('kBar');if(!b)return;b.hidden=!knife;if(!knife)return;$('kMode').textContent=KNM[knMode];$('kMode').title='Switch to '+KNM[KNN[knMode]].slice(5).toLowerCase()+' cuts';
+  const pp=knife.pp,on=knMode==='points';$('kPts').hidden=!on;if(!on)return;
+  for(const k of['a','b']){const el=$(k==='a'?'kA':'kB');el.setAttribute('aria-pressed',pp.act===k);el.classList.toggle('unset',!pp[k])}
+  $('kCut').disabled=!(pp.a&&pp.b)}
+function knReset(){if(knife)knife.pp={a:null,b:null,act:'a'}}
 function knSnap(P,from,shift){return mSnap(P,from,shift,null)}
+function knMarker(h,k){if(!h||!snapKind)return'';return snapKind==='cross'?`<g stroke="#e03131" stroke-width="${2*k}"><circle cx="${h.x}" cy="${h.y}" r="${6*k}" fill="#fff"/><path d="M${h.x-3.5*k} ${h.y-3.5*k}L${h.x+3.5*k} ${h.y+3.5*k}M${h.x+3.5*k} ${h.y-3.5*k}L${h.x-3.5*k} ${h.y+3.5*k}"/></g>`:snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`}
 function knifeSVG(){if(!knife)return'';const k=1/view.s;let o='';
+  if(knMode==='points'){const{a,b,act}=knife.pp;
+    if(a&&b)o+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#fff" stroke-width="${4*k}" opacity=".9"/><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#e03131" stroke-width="${2*k}" stroke-dasharray="${7*k} ${4*k}"/>`;
+    for(const[key,pt,lab]of[['a',a,'Start'],['b',b,'End']]){if(!pt)continue;const on=act===key;
+      o+=`<line x1="${pt.x-14*k}" y1="${pt.y}" x2="${pt.x+14*k}" y2="${pt.y}" stroke="#e03131" stroke-width="${1.2*k}"/><line x1="${pt.x}" y1="${pt.y-14*k}" x2="${pt.x}" y2="${pt.y+14*k}" stroke="#e03131" stroke-width="${1.2*k}"/>`;
+      if(on&&snapKind&&drag&&drag.mode==='kpt')o+=knMarker(pt,k);else o+=`<circle cx="${pt.x}" cy="${pt.y}" r="${(on?6:4.5)*k}" fill="${on?'#e03131':'#fff'}" stroke="${on?'#fff':'#e03131'}" stroke-width="${2*k}"/>`;
+      const tw=(lab.length*7+12)*k;o+=`<g transform="translate(${pt.x+12*k} ${pt.y-24*k})"><rect width="${tw}" height="${17*k}" rx="${8.5*k}" fill="${on?'#e03131':'#fff'}" stroke="#e03131" stroke-width="${1*k}"/><text x="${tw/2}" y="${8.5*k}" font-size="${11*k}" font-weight="600" fill="${on?'#fff':'#e03131'}" text-anchor="middle" dominant-baseline="central">${lab}</text></g>`}
+    return o?`<g pointer-events="none">${o}</g>`:''}
   const pts=drag&&drag.mode==='knife'?drag.pts:null;
   if(pts&&pts.length>1)o+=`<polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#fff" stroke-width="${4*k}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#e03131" stroke-width="${2*k}" stroke-dasharray="${7*k} ${4*k}" stroke-linecap="round" stroke-linejoin="round"/>`;
-  const h=pts?(knStraight?pts[pts.length-1]:null):knife.hover;
-  if(h&&snapKind&&knStraight)o+=snapKind==='cross'?`<g stroke="#e03131" stroke-width="${2*k}"><circle cx="${h.x}" cy="${h.y}" r="${6*k}" fill="#fff"/><path d="M${h.x-3.5*k} ${h.y-3.5*k}L${h.x+3.5*k} ${h.y+3.5*k}M${h.x+3.5*k} ${h.y-3.5*k}L${h.x-3.5*k} ${h.y+3.5*k}"/></g>`:snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`;
+  const h=pts?(knMode==='straight'?pts[pts.length-1]:null):knife.hover;
+  if(h&&snapKind&&knMode==='straight')o+=snapKind==='cross'?`<g stroke="#e03131" stroke-width="${2*k}"><circle cx="${h.x}" cy="${h.y}" r="${6*k}" fill="#fff"/><path d="M${h.x-3.5*k} ${h.y-3.5*k}L${h.x+3.5*k} ${h.y+3.5*k}M${h.x+3.5*k} ${h.y-3.5*k}L${h.x-3.5*k} ${h.y+3.5*k}"/></g>`:snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`;
   if(h)o+=`<g stroke="#e03131" stroke-width="${1.5*k}" fill="none"><circle cx="${h.x}" cy="${h.y}" r="${6*k}"/><line x1="${h.x-11*k}" y1="${h.y}" x2="${h.x+11*k}" y2="${h.y}"/><line x1="${h.x}" y1="${h.y-11*k}" x2="${h.x}" y2="${h.y+11*k}"/></g>`;
   if(pts&&pts[0])o+=`<circle cx="${pts[0].x}" cy="${pts[0].y}" r="${4*k}" fill="#e03131"/>`;
   return o?`<g pointer-events="none">${o}</g>`:''}
@@ -1474,7 +1501,7 @@ function knifeCut(line,prev){
   if(!cut){toast(skipped?'That shape couldn’t be cut — try a slightly different line':'Nothing was cut — draw the line right across a shape, from outside to outside');return}
   pushUndo(prev);knife.last=made;refresh();
   toast(`Cut ${cut} shape${cut>1?'s':''} into ${made.length} pieces${knife.targets?'':''} — tap Done to pick them up`)}
-cv.addEventListener('pointermove',e=>{if(!knife||ptrs.size||drag)return;knife.hover=knStraight?knSnap(toWorld(e.clientX,e.clientY),null,false):toWorld(e.clientX,e.clientY);renderCanvas()});
+cv.addEventListener('pointermove',e=>{if(!knife||ptrs.size||drag)return;if(knMode==='points')return;knife.hover=knMode==='straight'?knSnap(toWorld(e.clientX,e.clientY),null,false):toWorld(e.clientX,e.clientY);renderCanvas()});
 
 // ---------- nudge pad: snap-aware steps (next snap point) or 1 px when snapping is off ----------
 function nudgeItems(){
@@ -2280,7 +2307,10 @@ $('lylist').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ly
 ['pointerdown','touchstart','wheel'].forEach(t=>$('lybar').addEventListener(t,e=>e.stopPropagation(),{passive:true}));
 // ---------- top bar ----------
 $('bKnife').innerHTML=IC.knife;$('bKnife').onclick=()=>knife?endKnife():startKnife();
-$('kDone').onclick=()=>endKnife();$('kMode').onclick=()=>{knStraight=!knStraight;try{localStorage.setItem('tessera.knStraight',knStraight?'1':'0')}catch(e){}renderKbar();toast(knStraight?'Straight cuts — the ends snap, and the angle clicks into 15° steps':'Freehand cuts — draw any line')};
+$('kDone').onclick=()=>endKnife();$('kMode').onclick=()=>{knMode=KNN[knMode];try{localStorage.setItem('tessera.knMode',knMode)}catch(e){}knReset();renderKbar();renderCanvas();
+  toast(knMode==='straight'?'Straight cuts — drag across; the ends snap and the angle clicks into 15° steps':knMode==='points'?'Tap for Start · drag anywhere to adjust · then End · then Cut':'Freehand cuts — draw any line')};
+document.querySelectorAll('#kPts .kpt').forEach(b=>b.onclick=()=>{if(!knife)return;knife.pp.act=b.dataset.k;renderKbar();renderCanvas();if(!knife.pp[b.dataset.k])toast(`Tap where the ${b.dataset.k==='a'?'start':'end'} point goes`)});
+$('kCut').onclick=()=>{if(!knife)return;const{a,b}=knife.pp;if(!(a&&b))return;const n=doc.shapes.length;knifeCut([a,b],snap());knReset();renderKbar();renderCanvas()};
 $('bMeas').innerHTML=IC.ruler;$('bMeas').onclick=()=>meas?endMeasure():startMeasure();
 $('bPen').innerHTML=IC.pen;$('bPen').onclick=()=>{if(pen){pen.pts.length>=2?finishPen(false):cancelPen()}else startPen()};
 $('bMenu').innerHTML=IC.menu;$('bSnap').innerHTML=IC.magnet;$('bMulti').innerHTML=IC.multi;$('bDup').innerHTML=IC.dup;$('bDel').innerHTML=IC.del;$('bUndo').innerHTML=IC.undo;$('bRedo').innerHTML=IC.redo;
@@ -2378,6 +2408,7 @@ addEventListener('keydown',e=>{
     if(k==='escape'||k==='enter'){e.preventDefault();pen.pts.length>=2?finishPen(false):cancelPen();return}
     if(k==='backspace'||k==='delete'){e.preventDefault();if(pen.pts.length){pen.pts.pop();renderAfterSel()}return}
   }
+  if(knife&&k==='enter'&&knMode==='points'&&knife.pp.a&&knife.pp.b){e.preventDefault();$('kCut').click();return}
   if(knife&&(k==='escape'||k==='enter')){e.preventDefault();endKnife();return}
   if(k==='k'&&!mod&&!e.shiftKey&&!pen){e.preventDefault();knife?endKnife():startKnife();return}
   if(meas&&(k==='escape'||k==='enter')){e.preventDefault();endMeasure();return}
@@ -2774,6 +2805,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
