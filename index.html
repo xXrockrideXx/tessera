@@ -555,7 +555,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='37';
+const APP_VERSION='38';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -765,12 +765,13 @@ function angSnap(pts,lockX,lockY){
       const dist=Math.hypot(dx,dy);if(dist<thr&&(!best||dist<best.dist))best={dx,dy,dist,id:g.id}}}
   return best;
 }
+const act0=g=>guideDrag===g&&drag&&drag.out;
 const GUIDE_COLS=['#139fcf','#e0457b','#e8590c','#f59f00','#2f9e44','#7048e8','#1b232d','#ffffff'];
 function guidesSVG(){
   if(!doc.gopt.show||!doc.guides.length)return'';
   const k=1/view.s,GC=doc.gopt.color||'#139fcf',da=doc.gopt.dash?` stroke-dasharray="${6*k} ${4*k}"`:'',wf=doc.gopt.thick?1.8:1;let o='';
-  for(const g of doc.guides){const C=g.c||GC,PK=C.toLowerCase()==='#e0457b'?'#e8590c':'#e0457b';
-    const v=g.axis==='v',an=g.axis==='a',act=guideDrag===g,hit=angHit===g.id,foc=gFocus===g.id;
+  for(const g of doc.guides){const C=g.c||GC,PK=act0(g)?'#e03131':C.toLowerCase()==='#e0457b'?'#e8590c':'#e0457b';
+    const v=g.axis==='v',an=g.axis==='a',act=guideDrag===g,hit=angHit===g.id||(act&&drag&&drag.out),foc=gFocus===g.id;
     let ln;if(an){const d=gDir(g),L=100000;ln=`x1="${g.x-d.x*L}" y1="${g.y-d.y*L}" x2="${g.x+d.x*L}" y2="${g.y+d.y*L}"`}
     else ln=v?`x1="${g.pos}" x2="${g.pos}" y1="-100000" y2="100000"`:`y1="${g.pos}" y2="${g.pos}" x1="-100000" x2="100000"`;
     o+=`<line ${ln} stroke="${hit?PK:C}" stroke-width="${(act||hit||foc?1.9:1.2)*wf*k}"${act||hit?'':da} pointer-events="none"/>`;
@@ -781,8 +782,10 @@ function guidesSVG(){
   }
   // the guide you tapped gets a turning handle
   const fg=gFocus&&!doc.gopt.lock&&doc.guides.find(x=>x.id===gFocus);
-  if(fg){const a=gAnchor(fg),d=gDir({ang:fg.axis==='a'?fg.ang:fg.axis==='v'?90:0}),r=72*k,kx=a.x+d.x*r,ky=a.y+d.y*r;
-    o+=`<g pointer-events="none"><circle cx="${a.x}" cy="${a.y}" r="${4.5*k}" fill="${C}"/><line x1="${a.x}" y1="${a.y}" x2="${kx}" y2="${ky}" stroke="${C}" stroke-width="${1.5*k}" stroke-dasharray="${4*k} ${3*k}"/><circle cx="${kx}" cy="${ky}" r="${9*k}" fill="#fff" stroke="${C}" stroke-width="${2.2*k}"/><path d="M${kx-4*k} ${ky}a${4*k} ${4*k} 0 1 1 ${4*k} ${4*k}" fill="none" stroke="${C}" stroke-width="${1.5*k}"/></g><circle cx="${kx}" cy="${ky}" r="${20*k}" fill="transparent" data-grot="${fg.id}" style="cursor:grab"/>`}
+  if(fg){const C=fg.c||GC,a=gAnchor(fg),d=gDir({ang:fg.axis==='a'?fg.ang:fg.axis==='v'?90:0}),r=72*k,kx=a.x+d.x*r,ky=a.y+d.y*r;
+    o+=`<g pointer-events="none"><circle cx="${a.x}" cy="${a.y}" r="${4.5*k}" fill="${C}"/><line x1="${a.x}" y1="${a.y}" x2="${kx}" y2="${ky}" stroke="${C}" stroke-width="${1.5*k}" stroke-dasharray="${4*k} ${3*k}"/><circle cx="${kx}" cy="${ky}" r="${9*k}" fill="#fff" stroke="${C}" stroke-width="${2.2*k}"/><path d="M${kx-4*k} ${ky}a${4*k} ${4*k} 0 1 1 ${4*k} ${4*k}" fill="none" stroke="${C}" stroke-width="${1.5*k}"/></g><circle cx="${kx}" cy="${ky}" r="${20*k}" fill="transparent" data-grot="${fg.id}" style="cursor:grab"/>`;
+    const xx=a.x-d.x*r,xy=a.y-d.y*r,q=3.6*k;
+    o+=`<g pointer-events="none"><line x1="${a.x}" y1="${a.y}" x2="${xx}" y2="${xy}" stroke="${C}" stroke-width="${1.5*k}" stroke-dasharray="${4*k} ${3*k}"/><circle cx="${xx}" cy="${xy}" r="${9*k}" fill="#e03131" stroke="#fff" stroke-width="${1.6*k}"/><path d="M${xx-q} ${xy-q}L${xx+q} ${xy+q}M${xx+q} ${xy-q}L${xx-q} ${xy+q}" stroke="#fff" stroke-width="${1.8*k}" stroke-linecap="round"/></g><circle cx="${xx}" cy="${xy}" r="${20*k}" fill="transparent" data-gx="${fg.id}" style="cursor:pointer"><title>Remove guide</title></circle>`}
   return o;
 }
 function bgImgSVG(exp){
@@ -978,6 +981,8 @@ cv.addEventListener('pointerdown',e=>{
       drag={mode:'node',prev,s,c:ep.si[0],i:ep.si[1],rel:true,P0:P,w0:worldOf(s,n.x,n.y),sx:e.clientX,sy:e.clientY,tapId:sEl?sEl.dataset.id:null};return}
     if(!sEl||sEl.dataset.id!==ep.id){ if(!sEl){drag={mode:'epempty'};return} ep=null; }
   }
+  const gxEl=e.target.closest('[data-gx]');
+  if(gxEl){const g=doc.guides.find(x=>x.id===gxEl.dataset.gx);if(g){pushUndo(prev);doc.guides=doc.guides.filter(x=>x!==g);gFocus=null;refresh();toast('Guide removed')}return}
   const grEl=e.target.closest('[data-grot]');
   if(!grEl&&!gEl)gFocus=null;
   if(grEl){const g=doc.guides.find(x=>x.id===grEl.dataset.grot);if(g){toAngled(g);drag={mode:'grotate',prev,g};guideDrag=g;renderCanvas();return}}
@@ -1110,6 +1115,8 @@ cv.addEventListener('pointermove',e=>{
   }
   if(drag.mode==='guide'){
     if(!drag.changed&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<3)return;
+    {const r=cv.getBoundingClientRect(),off=e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom,mg=28/view.s,ax=drag.g.axis;
+     const ox=P.x<-mg||P.x>W+mg,oy=P.y<-mg||P.y>H+mg;drag.out=off||(ax==='v'?ox:ax==='h'?oy:(ox||oy))}
     if(drag.g.axis==='a'){const g=drag.g;let nx=drag.x0+P.x-drag.P0.x,ny=drag.y0+P.y-drag.P0.y;
       if(snapOn){const[ax]=bestSnap([nx],snapTargets('x',[],true)),[ay]=bestSnap([ny],snapTargets('y',[],true));if(ax!=null)nx+=ax;if(ay!=null)ny+=ay}
       g.x=Math.round(nx*10)/10;g.y=Math.round(ny*10)/10;drag.changed=true;renderCanvas();return}
@@ -1179,7 +1186,7 @@ function endPtr(e){
   if(drag.mode==='sb'){drag=null;sbApply();renderAfterSel();return}
   if(drag.mode==='guide'||drag.mode==='grotate'){const g=drag.g;guideDrag=null;
     if(!drag.changed)gFocus=g.id; // a tap shows the turning handle
-    else if(drag.mode==='guide'){const out=g.axis==='a'?(g.x<-W*.03||g.x>W*1.03||g.y<-H*.03||g.y>H*1.03):(g.pos<-(g.axis==='v'?W:H)*.03||g.pos>(g.axis==='v'?W:H)*1.03);
+    else if(drag.mode==='guide'){const out=drag.out||(g.axis==='a'?(g.x<-W*.03||g.x>W*1.03||g.y<-H*.03||g.y>H*1.03):(g.pos<-(g.axis==='v'?W:H)*.03||g.pos>(g.axis==='v'?W:H)*1.03));
       if(out){doc.guides=doc.guides.filter(x=>x!==g);gFocus=null;toast('Guide removed')}}
     if(drag.mode==='grotate'){normGuide(g);gAngDef=g.axis==='a'?g.ang:gAngDef;gFocus=g.id}}
   if((drag.mode==='node'||drag.mode==='hd')&&drag.changed&&ep){normalisePts(drag.s,ep.cs)}
@@ -2043,7 +2050,7 @@ function pGrid(){
     <h3 style="margin-top:12px">Guide colour</h3>
     <div class="sw">${GUIDE_COLS.map(c=>`<button style="background:${c}" data-act="gcol" data-arg="${c}" aria-pressed="${(doc.gopt.color||'#139fcf')===c}" title="${c}" aria-label="Guide colour ${c}"></button>`).join('')}<label title="Custom guide colour"><input type="color" id="gcust" value="${doc.gopt.color||'#139fcf'}" aria-label="Custom guide colour"></label></div>
     <div class="btns">${P('gdash','',!!doc.gopt.dash,'Dashed')}${P('gthick','',!!doc.gopt.thick,'Thicker')}${doc.guides.some(g=>g.c)?'<button data-act="gcolreset">Use one colour for all</button>':''}</div>
-    <p class="note">Drag a guide to move it, or drag it off the canvas to remove it. Tap a guide to show its round turning handle; it clicks into 15° steps. Shapes and points snap to angled guides too.</p></div>`;
+    <p class="note">Drag a guide to move it, or drag it off the canvas (it turns red) to remove it. Tap a guide to show its handles: the red × removes it (or press Delete on a PC), the round one turns it; it clicks into 15° steps. Shapes and points snap to angled guides too.</p></div>`;
   if(doc.guides.length){
     const gs=[...doc.guides].sort((a,b)=>a.axis.localeCompare(b.axis)||((a.pos??a.ang)-(b.pos??b.ang)));
     h+=`<div class="sec"><h3>${gs.length} guide${gs.length>1?'s':''}</h3><div class="layers">`+gs.map(g=>`<div class="gr"><span class="ga">${g.axis==='a'?'∠ Angled':g.axis==='v'?'│ Vertical':'— Horizontal'}</span>
@@ -2249,6 +2256,7 @@ addEventListener('keydown',e=>{
   if(mod&&k==='d'){e.preventDefault();act('dup');return}
   if(mod&&k==='a'){e.preventDefault();act('selall');return}
   if(k==='alt'&&sb){sb.mode=sb.mode==='merge'?'erase':'merge';renderPanel();return}
+  if((k==='delete'||k==='backspace')&&gFocus&&!sel.length&&!mSel&&!pen&&!ep){const g=doc.guides.find(x=>x.id===gFocus);if(g){e.preventDefault();pushUndo();doc.guides=doc.guides.filter(x=>x!==g);gFocus=null;refresh();toast('Guide removed');return}}
   if(k==='delete'||k==='backspace'){if(sb)return;e.preventDefault();act(ep?(ep.sel.length?'eprem':''):'del');return}
   if(!$('lib').hidden){if(k==='escape'){sheetEl?closeSheet():closeLib()}return}
   if(pen){
@@ -2649,6 +2657,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
