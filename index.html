@@ -564,7 +564,7 @@ const sample=()=>({bg:'#ffffff',W:1000,H:1000,shapes:[
   {id:'s2',type:'diamond',x:500,y:500,w:600,h:600,r:0,fx:1,fy:1,fill:'#ae8f6c',stroke:'none',sw:0,op:1},
 ]});
 let qOpen=true;try{qOpen=localStorage.getItem('tessera.quick')!=='0'}catch(e){}
-const APP_VERSION='40';
+const APP_VERSION='41';
 let collapsed=false;try{collapsed=localStorage.getItem('tessera.collapsed')==='1'}catch(e){}
 let doc, sel=[], undo=[], redo=[], tab='shapes', styleT='fill', snapOn=true, multi=false, lockRatio=false, lastFill='#ae8f6c', nid=1, alignTo='selection', keyId=null, gapVal=20;
 // key shape: the one others line up to / match. Defaults to the first one selected.
@@ -930,6 +930,25 @@ function polarSnap(st,rdx,rdy){
   const tx=best.ox+best.R*Math.cos(best.a),ty=best.oy+best.R*Math.sin(best.a);
   return{dx:tx-st.x,dy:ty-st.y,g:{ox:best.ox,oy:best.oy,R:best.R,cx:tx,cy:ty,ang:best.ang}};
 }
+// a shape's real corner points (path nodes), and its outline, in world space; cached until the shape changes
+const geoCache=new WeakMap();
+const geoSig=s=>[s.type,s.x,s.y,s.w,s.h,s.r,s.fx,s.fy,s.pd||'',s.rad||'',s.pts||'',s.inner||''].join('|');
+function geoOf(s){const sig=geoSig(s),c=geoCache.get(s);if(c&&c.sig===sig)return c;
+  let verts=[],rings=[];
+  try{const cs=parsePD(shapeD(s));cs.forEach(C=>C.forEach(n=>{const w=worldOf(s,n.x,n.y);verts.push([w.x,w.y])}))}catch(e){}
+  try{rings=flatten(s).flat()}catch(e){rings=[]}
+  const g={sig,verts,rings};geoCache.set(s,g);return g}
+// nearest real corner point, then nearest point on an outline; null if nothing is close
+function ptSnap(P,skip){if(!snapOn||!SN.obj)return null;
+  const rv=12/view.s,re=7/view.s;let best=null,bd=rv;
+  const list=doc.shapes.filter(s=>!isH(s)&&s.type!=='text'&&!(skip&&skip.includes(s.id)));
+  for(const s of list){const b=aabb(s);if(P.x<b.l-rv||P.x>b.r+rv||P.y<b.t-rv||P.y>b.b+rv)continue;
+    for(const[x,y]of geoOf(s).verts){const d=Math.hypot(x-P.x,y-P.y);if(d<bd){bd=d;best={x,y,kind:'vert'}}}}
+  if(best)return best;bd=re;
+  for(const s of list){const b=aabb(s);if(P.x<b.l-re||P.x>b.r+re||P.y<b.t-re||P.y>b.b+re)continue;
+    for(const r of geoOf(s).rings)for(let i=0;i<r.length-1;i++){const[ax,ay]=r[i],[bx,by]=r[i+1],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;if(!L2)continue;
+      const t=Math.max(0,Math.min(1,((P.x-ax)*dx+(P.y-ay)*dy)/L2)),x=ax+t*dx,y=ay+t*dy,d=Math.hypot(x-P.x,y-P.y);if(d<bd){bd=d;best={x,y,kind:'edge'}}}}
+  return best}
 function snapTargets(axis,exclude,noGuides){
   const T=[];if(!snapOn)return T;const L=axis==='x'?W:H;
   if(SN.obj){T.push(0,L/2,L);doc.shapes.filter(s=>!exclude.includes(s.id)&&!isH(s)).forEach(s=>{const b=aabb(s);if(axis==='x')T.push(b.l,(b.l+b.r)/2,b.r);else T.push(b.t,(b.t+b.b)/2,b.b)});
@@ -939,7 +958,9 @@ function snapTargets(axis,exclude,noGuides){
     const cs=doc.shapes.filter(s=>!exclude.includes(s.id)&&!isH(s)).map(s=>{const b=aabb(s);return axis==='x'?(b.l+b.r)/2:(b.t+b.b)/2});
     if(cs.length<=60)for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++)if(Math.abs(cs[i]-cs[j])>1)T.push((cs[i]+cs[j])/2);
     // background image edges when it is fitted inside the canvas
-    const ib=bgRect();if(ib){if(axis==='x')T.push(ib.l,(ib.l+ib.r)/2,ib.r);else T.push(ib.t,(ib.t+ib.b)/2,ib.b)}}
+    const ib=bgRect();if(ib){if(axis==='x')T.push(ib.l,(ib.l+ib.r)/2,ib.r);else T.push(ib.t,(ib.t+ib.b)/2,ib.b)}
+    // real corner points of shapes (where a cut or a drawn point sits), not just their outer boxes
+    doc.shapes.filter(s=>!exclude.includes(s.id)&&!isH(s)&&s.type!=='text').forEach(s=>geoOf(s).verts.forEach(([x,y])=>T.push(axis==='x'?x:y)))}
   if(SN.guide&&doc.gopt.show&&!noGuides)doc.guides.filter(g=>g.axis===(axis==='x'?'v':'h')).forEach(g=>T.push(g.pos));
   return T;
 }
@@ -1312,7 +1333,7 @@ function enterEdit(id){
 function exitEdit(){if(!ep)return;ep=null;refresh()}
 
 // ---------- measure: lines that show their length, in real units once one is known ----------
-let meas=null,mSel=null;
+let meas=null,mSel=null,snapKind=null;
 const MU={mm:1,cm:10,m:1000,in:25.4,ft:304.8},MC='#e8590c';
 const mLen=m=>Math.hypot(m.x2-m.x1,m.y2-m.y1);
 const mById=id=>(doc.measures||[]).find(m=>m.id===id);
@@ -1332,7 +1353,8 @@ function mSnap(P,from,shift,skip){
   doc.shapes.forEach(s=>{if(isH(s))return;const b=aabb(s),cx=(b.l+b.r)/2,cy=(b.t+b.b)/2;pts.push([b.l,b.t],[b.r,b.t],[b.l,b.b],[b.r,b.b],[cx,b.t],[cx,b.b],[b.l,cy],[b.r,cy],[cx,cy])});
   (doc.measures||[]).forEach(m=>{if(m.id!==skip)pts.push([m.x1,m.y1],[m.x2,m.y2])});
   let best=null,bd=12/view.s;for(const[x,y]of pts){const d=Math.hypot(x-Q.x,y-Q.y);if(d<bd){bd=d;best={x,y}}}
-  if(best)return best;
+  const ps=ptSnap(Q);if(ps&&(ps.kind==='vert'?Math.hypot(ps.x-Q.x,ps.y-Q.y)<bd:!best))best={x:ps.x,y:ps.y,kind:ps.kind};
+  if(best){snapKind=best.kind||'vert';return best}snapKind=null;
   const[ax,gx]=bestSnap([Q.x],snapTargets('x',[])),[ay,gy]=bestSnap([Q.y],snapTargets('y',[]));if(ax!=null){Q.x+=ax;guides.x=gx}if(ay!=null){Q.y+=ay;guides.y=gy}
   if(from&&guides.x==null&&guides.y==null&&SN.rot){const d=Math.hypot(Q.x-from.x,Q.y-from.y),a0=Math.atan2(Q.y-from.y,Q.x-from.x),a=step(a0);if(d>0&&Math.abs(a0-a)*d<7/view.s)Q={x:from.x+d*Math.cos(a),y:from.y+d*Math.sin(a)}}
   return Q}
@@ -1397,6 +1419,7 @@ function knifeSVG(){if(!knife)return'';const k=1/view.s;let o='';
   const pts=drag&&drag.mode==='knife'?drag.pts:null;
   if(pts&&pts.length>1)o+=`<polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#fff" stroke-width="${4*k}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><polyline points="${pts.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#e03131" stroke-width="${2*k}" stroke-dasharray="${7*k} ${4*k}" stroke-linecap="round" stroke-linejoin="round"/>`;
   const h=pts?(knStraight?pts[pts.length-1]:null):knife.hover;
+  if(h&&snapKind&&knStraight)o+=snapKind==='vert'?`<rect x="${h.x-5*k}" y="${h.y-5*k}" width="${10*k}" height="${10*k}" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`:`<path d="M${h.x} ${h.y-6*k}L${h.x+6*k} ${h.y}L${h.x} ${h.y+6*k}L${h.x-6*k} ${h.y}Z" fill="#fff" stroke="#e03131" stroke-width="${1.8*k}"/>`;
   if(h)o+=`<g stroke="#e03131" stroke-width="${1.5*k}" fill="none"><circle cx="${h.x}" cy="${h.y}" r="${6*k}"/><line x1="${h.x-11*k}" y1="${h.y}" x2="${h.x+11*k}" y2="${h.y}"/><line x1="${h.x}" y1="${h.y-11*k}" x2="${h.x}" y2="${h.y+11*k}"/></g>`;
   if(pts&&pts[0])o+=`<circle cx="${pts[0].x}" cy="${pts[0].y}" r="${4*k}" fill="#e03131"/>`;
   return o?`<g pointer-events="none">${o}</g>`:''}
@@ -1406,7 +1429,9 @@ function rdp(P,eps){if(P.length<3)return P;let dm=0,ix=0;const a=P[0],b=P[P.leng
 function isOpenPath(s){if(s.type!=='path'||!s.pd)return false;try{return parsePD(s.pd).some(c=>c.open)}catch(e){return false}}
 function knifeCut(line,prev){
   const PC=window.polygonClipping;if(!PC){toast('Shape tools could not load. Check your connection and reload.');return}
-  const pts=rdp(line,1/view.s);if(pts.length<2)return;
+  let pts=rdp(line,1/view.s);if(pts.length<2)return;
+  {const ex=Math.max(1,3/view.s),ext=(a,b)=>{const L=Math.hypot(a.x-b.x,a.y-b.y)||1;return{x:a.x+(a.x-b.x)/L*ex,y:a.y+(a.y-b.y)/L*ex}};
+   pts=[ext(pts[0],pts[1]),...pts.slice(1,-1),ext(pts[pts.length-1],pts[pts.length-2])];if(line.length===2&&pts.length===2){}}
   // the blade: a hair-thin strip along the line (a twentieth of a pixel), so the pieces still meet exactly
   const e=.025,blade=[];
   for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],L=Math.hypot(b.x-a.x,b.y-a.y);if(L<1e-6)continue;const dx=(b.x-a.x)/L*e,dy=(b.y-a.y)/L*e,nx=-dy,ny=dx;
@@ -1474,6 +1499,7 @@ function penSnap(P,shift){
   const last=pen.pts[pen.pts.length-1],step=a=>Math.round(a/(Math.PI/12))*(Math.PI/12);
   if(shift&&last){const d=Math.hypot(Q.x-last.x,Q.y-last.y),a=step(Math.atan2(Q.y-last.y,Q.x-last.x));pen.step=a;return{x:last.x+d*Math.cos(a),y:last.y+d*Math.sin(a)}}
   if(!snapOn)return Q;
+  {const ps=ptSnap(Q);if(ps)return{x:ps.x,y:ps.y}}
   const tx=snapTargets('x',[]),ty=snapTargets('y',[]);pen.pts.forEach(p=>{tx.push(p.x);ty.push(p.y)});
   const[ax,gx]=bestSnap([Q.x],tx),[ay,gy]=bestSnap([Q.y],ty);if(ax!=null){Q.x+=ax;guides.x=gx}if(ay!=null){Q.y+=ay;guides.y=gy}
   const as=angSnap([Q],guides.x!=null,guides.y!=null);if(as){Q.x+=as.dx;Q.y+=as.dy;angHit=as.id}
@@ -2721,6 +2747,7 @@ setTimeout(()=>$('hint')?.remove(),7000);
 fit();refresh();showName();initLibrary();
 })();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
 
 
 
